@@ -1,0 +1,194 @@
+/* BlueTunth Global Styles */
+:root {
+  --bg: #0d1117;
+  --bg2: #161b22;
+  --bg3: #21262d;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text2: #8b949e;
+  --blue: #58a6ff;
+  --green: #3fb950;
+  --orange: #d29922;
+  --red: #f85149;
+  --purple: #a371f7;
+  --cyan: #39d353;
+  --card-radius: 10px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  min-height: 100vh;
+}
+
+.navbar {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 0 18px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.logo-link { display: flex; align-items: center; gap: 11px; text-decoration: none; flex-shrink: 0; }
+.nav-logo { width: 50px; height: 50px; border-radius: 10px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(0,212,255,.45)); }
+.logo { font-size: 1.28rem; font-weight: 800; color: #4da6ff; letter-spacing: -.3px; }
+.logo span { color: #00d4ff; }
+
+.nav-links { display: flex; gap: 2px; flex-wrap: nowrap; margin-left: auto; }
+.nav-links a { color: var(--text2); text-decoration: none; padding: 5px 8px; border-radius: 6px; font-size: .76rem; font-weight: 500; border: 1px solid transparent; transition: all .15s; white-space: nowrap; }
+.nav-links a:hover, .nav-links a.active { color: var(--text); background: var(--bg3); border-color: var(--border); }
+.nav-links a.nav-diag { color: #a78bfa; }
+.nav-links a.nav-diag:hover, .nav-links a.nav-diag.active { background: #1e1535; color: #c4b5fd; border-color: #4c1d95; }
+
+.nav-status { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+/* Status strip — appears below navbar, consistent across pages */
+.status-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 24px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  font-size: .74rem;
+}
+
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+h1 { font-size: 1.5rem; margin-bottom: 20px; }
+h2 { font-size: 1.15rem; margin-bottom: 16px; }
+h3 { font-size: 1rem; margin-bottom: 12px; }
+
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: all .15s;
+}
+.btn:hover { filter: brightness(1.2); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+.btn-secondary { background: var(--bg3); }
+.btn-success { background: #196c2e; border-color: var(--green); }
+.btn-danger { background: #6e2929; border-color: var(--red); }
+.btn-warning { background: #5a3c00; border-color: var(--orange); }
+.btn-info { background: #1a3454; border-color: var(--blue); }
+.btn-ghost { background: transparent; border-color: var(--border); }
+.btn-obd2 { background: #2d2700; border-color: var(--orange); color: var(--orange); }
+.btn-sm { padding: 4px 10px; font-size: 12px; }
+.btn-lg { padding: 10px 22px; font-size: 15px; }
+.btn-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid;
+}
+.badge.ble { background: #0d2940; border-color: var(--blue); color: var(--blue); }
+.badge.classic { background: #1e1e00; border-color: var(--orange); color: var(--orange); }
+.badge.success { background: #0d2e1a; border-color: var(--green); color: var(--green); }
+.badge.error { background: #2e0d0d; border-color: var(--red); color: var(--red); }
+
+.status-bar {
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.status-info { background: #0d2940; color: var(--blue); }
+.status-success { background: #0d2e1a; color: var(--green); }
+.status-error { background: #2e0d0d; color: var(--red); }
+
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+
+.device-card {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.device-card.obd2-device { border-color: var(--orange); }
+.device-card.connected { border-color: var(--green); }
+
+.device-name { font-weight: 600; font-size: 14px; }
+.device-addr { font-family: monospace; font-size: 12px; color: var(--text2); }
+.device-meta { display: flex; align-items: center; gap: 8px; }
+.rssi { font-size: 11px; color: var(--text2); }
+.uuids { font-size: 10px; color: var(--text2); font-family: monospace; word-break: break-all; }
+.device-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+.terminal-controls { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.terminal-controls input, .terminal-controls select {
+  background: var(--bg3); border: 1px solid var(--border); color: var(--text);
+  padding: 7px 10px; border-radius: 6px; font-size: 13px; flex: 1; min-width: 140px;
+}
+
+.terminal {
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+  color: #00ff88;
+}
+.terminal .cmd { color: #58a6ff; margin-right: 10px; }
+.terminal .resp { color: #00ff88; }
+.terminal div { margin-bottom: 4px; }
+
+.empty { color: var(--text2); font-style: italic; padding: 12px 0; }
+.label { color: var(--text2); font-size: 12px; }
+
+input, select {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+input:focus, select:focus { outline: none; border-color: var(--blue); }
+
+/* ── BlueTunth Nav additions ── */
+.logo-link { display: flex; align-items: center; gap: 8px; text-decoration: none; }
+.nav-diag {
+  color: #a78bfa !important;
+  border-color: #4c1d95 !important;
+  background: #1e1040 !important;
+}
+.nav-diag:hover { color: #c4b5fd !important; border-color: #7c3aed !important; }

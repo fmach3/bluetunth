@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth AI Chat</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/chat.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+/* ── Hands-free button states ─────────────────────────────── */
+#hf-btn {
+  font-size: 1.3rem; min-width: 52px; min-height: 42px;
+  border-radius: 50%; border: 2px solid transparent;
+  transition: box-shadow .2s, background .2s, border-color .2s;
+}
+#hf-btn.idle     { background: var(--surface2); }
+#hf-btn.listening{ background: #1a3a1a; border-color: #2ecc40;
+                   box-shadow: 0 0 0 4px #2ecc4044;
+                   animation: pulse-green 1.8s infinite; }
+#hf-btn.recording{ background: #3a1a1a; border-color: #ff4136;
+                   box-shadow: 0 0 0 6px #ff413644;
+                   animation: pulse-red 0.8s infinite; }
+#hf-btn.speaking { background: #1a2a3a; border-color: #0074d9;
+                   box-shadow: 0 0 0 4px #0074d944; }
+#hf-btn.processing{background: #2a2a1a; border-color: #ffdc00;
+                   box-shadow: 0 0 0 4px #ffdc0044; }
+#hf-btn.heard    { background: #2a1a3a; border-color: #b10dc9;
+                   box-shadow: 0 0 0 4px #b10dc944; }
+
+@keyframes pulse-green {
+  0%,100% { box-shadow: 0 0 0 4px #2ecc4044; }
+  50%      { box-shadow: 0 0 0 10px #2ecc4022; }
+}
+@keyframes pulse-red {
+  0%,100% { box-shadow: 0 0 0 6px #ff413666; }
+  50%      { box-shadow: 0 0 0 12px #ff413622; }
+}
+
+.hf-status-bar {
+  display: flex; align-items: center; gap: 10px; min-height: 28px;
+  padding: 4px 8px; font-size: 0.85rem; color: var(--text2);
+  border-radius: 6px; transition: background .3s;
+}
+.hf-status-bar.recording { color: #ff6b6b; }
+.hf-status-bar.listening { color: #2ecc40; }
+.hf-status-bar.speaking  { color: #74b9ff; }
+.hf-status-bar.processing{ color: #ffeaa7; }
+.hf-status-bar.heard     { color: #dda0dd; }
+.hf-status-bar.error     { color: #ff7675; }
+
+.vad-bars {
+  display: flex; align-items: flex-end; gap: 2px; height: 18px;
+}
+.vad-bars span {
+  display: block; width: 3px; background: currentColor;
+  border-radius: 2px; transition: height .07s;
+}
+</style>
+</head>
+<body>
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat" class="active">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+<div class="status-strip">
+  <span id="ollama-badge" class="badge error">Ollama ⚫</span>
+  <span id="model-label" class="vin-label"></span>
+</div>
+
+<div class="chat-layout">
+  <!-- Sidebar -->
+  <div class="chat-sidebar">
+    <h3>Model</h3>
+    <div id="model-info" class="info-box">Checking...</div>
+    <button id="discover-btn" class="btn btn-ghost btn-sm"
+      style="width:100%;margin-top:6px;display:none;border-color:#00d4ff;color:#00d4ff"
+      onclick="triggerOllamaDiscovery()">🔍 Scan LAN/Tailscale</button>
+    <h3>Session</h3>
+    <input id="session-id" value="default" placeholder="Session ID" style="width:100%"/>
+    <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px"
+            onclick="clearHistory()">🗑 Clear History</button>
+
+    <h3>TTS Engine</h3>
+    <select id="tts-engine" style="width:100%">
+      <option value="pyttsx3">pyttsx3 (offline)</option>
+      <option value="edge-tts">edge-tts (neural)</option>
+      <option value="browser">Browser TTS</option>
+      <option value="off">Off</option>
+    </select>
+
+    <h3>VAD Sensitivity</h3>
+    <label style="font-size:.8rem">Speech level: <span id="vad-thresh-val">18</span></label>
+    <input type="range" id="vad-thresh" min="5" max="40" value="18" style="width:100%"
+           oninput="document.getElementById('vad-thresh-val').textContent=this.value;
+                    window.handsFreeVoice.SPEECH_THRESHOLD=+this.value;">
+    <label style="font-size:.8rem">Silence gap: <span id="sil-dur-val">1.4</span>s</label>
+    <input type="range" id="sil-dur" min="500" max="3000" value="1400" step="100"
+           style="width:100%"
+           oninput="document.getElementById('sil-dur-val').textContent=(this.value/1000).toFixed(1);
+                    window.handsFreeVoice.SILENCE_DURATION=+this.value;">
+
+    <h3>Quick Prompts</h3>
+    <div class="quick-prompts">
+      <button class="btn btn-ghost btn-sm qp"
+              onclick="quickPrompt('What Bluetooth OBD2 adapters work best with Python?')">OBD2 adapters</button>
+      <button class="btn btn-ghost btn-sm qp"
+              onclick="quickPrompt('How do I connect to an ELM327 over SPP Bluetooth in Python?')">ELM327 Python</button>
+      <button class="btn btn-ghost btn-sm qp"
+              onclick="quickPrompt('What does fault code P0300 mean?')">P0300 fault</button>
+      <button class="btn btn-ghost btn-sm qp"
+              onclick="quickPrompt('Read my current vehicle RPM and coolant temperature')">Live data</button>
+    </div>
+  </div>
+
+  <!-- Main Chat -->
+  <div class="chat-main">
+    <div id="chat-messages" class="chat-messages"></div>
+
+    <!-- Hands-free status bar -->
+    <div id="hf-status-bar" class="hf-status-bar idle">
+      <div class="vad-bars" id="vad-bars">
+        <span id="vb0" style="height:4px"></span>
+        <span id="vb1" style="height:4px"></span>
+        <span id="vb2" style="height:4px"></span>
+        <span id="vb3" style="height:4px"></span>
+        <span id="vb4" style="height:4px"></span>
+      </div>
+      <span id="hf-status-text"></span>
+    </div>
+
+    <!-- Input row -->
+    <div class="chat-input-row">
+      <!-- Hands-free toggle -->
+      <button id="hf-btn" class="idle" title="Toggle hands-free voice mode"
+              onclick="toggleHandsFree()">🎙</button>
+      <textarea id="chat-input"
+                placeholder="Ask about OBD2, Bluetooth, diagnostics… or use 🎙 for hands-free"
+                rows="2"
+                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage();}"></textarea>
+      <button class="btn btn-primary" onclick="sendMessage()">Send ↵</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/voice.js"></script>
+<script>
+'use strict';
+const API = '';
+const hfv  = window.handsFreeVoice;
+let hfActive = false;
+
+const sessionId  = () => document.getElementById('session-id').value || 'default';
+const ttsEngine  = () => document.getElementById('tts-engine').value;
+
+// ── Hands-free wiring ────────────────────────────────────────────────────────
+hfv.onStatusChange = (msg, cls) => {
+  const bar = document.getElementById('hf-status-bar');
+  const txt = document.getElementById('hf-status-text');
+  const btn = document.getElementById('hf-btn');
+  bar.className = `hf-status-bar ${cls}`;
+  btn.className = cls;
+  txt.textContent = msg;
+};
+
+hfv.onError = msg => {
+  addMessage('ai', `⚠️ Voice error: ${msg}`);
+};
+
+hfv.onTranscript = async (text) => {
+  // Show what was heard
+  addMessage('user', `🎤 ${text}`);
+  // Send to AI and handle TTS
+  await sendMessage(text, /*isVoice=*/true);
+};
+
+async function toggleHandsFree() {
+  if (hfActive) {
+    hfv.stop();
+    hfActive = false;
+    document.getElementById('hf-btn').className = 'idle';
+    document.getElementById('hf-btn').title = 'Toggle hands-free voice mode';
+  } else {
+    const ok = await hfv.start();
+    if (ok) {
+      hfActive = true;
+      document.getElementById('hf-btn').title = 'Click to stop hands-free mode';
+    }
+  }
+}
+
+// ── Status check ──────────────────────────────────────────────────────────────
+async function checkStatus() {
+  try {
+    const r = await fetch(`${API}/api/ai/status`);
+    const d = await r.json();
+    const badge = document.getElementById('ollama-badge');
+    const lbl   = document.getElementById('model-label');
+    const info  = document.getElementById('model-info');
+    if (d.ollama?.available) {
+      badge.textContent = '🟢 Ollama'; badge.className = 'badge success';
+      lbl.textContent   = d.ollama.model;
+      const present = d.ollama.model_present ? '✅ loaded' : '⚠️ not pulled';
+      const hostInfo = d.ollama.discovered_host
+        ? `<span style="color:var(--cyan)">🔍 Auto-discovered: ${d.ollama.host}</span>`
+        : d.ollama.host;
+      info.innerHTML = `<b>${d.ollama.model}</b><br><small>${present}<br>${hostInfo}</small>`;
+    } else {
+      badge.textContent = '🔴 Ollama offline'; badge.className = 'badge error';
+      const fb = d.ollama?.openai_fallback;
+      const scanning = d.ollama?.discovery_active;
+      info.innerHTML = `<span style="color:var(--orange)">Ollama offline${scanning?' — 🔍 scanning LAN/Tailscale...':''}<br>`
+        + `OpenAI fallback: ${fb ? '✅ yes' : 'no'}</span>`;
+      // If discovery is running, recheck in 8 seconds
+      if (scanning) setTimeout(checkStatus, 8000);
+      else {
+        // Trigger discovery and show a scan button
+        const discBtn = document.getElementById('discover-btn');
+        if (discBtn) discBtn.style.display = 'inline-block';
+      }
+    }
+    const vs = d.voice?.tts;
+    if (vs?.active_engine) document.getElementById('tts-engine').value = vs.active_engine;
+  } catch(e) { console.error('Status check failed', e); }
+}
+
+async function triggerOllamaDiscovery() {
+  const btn = document.getElementById('discover-btn');
+  if (btn) { btn.textContent = '🔍 Scanning...'; btn.disabled = true; }
+  try {
+    const r = await fetch('/api/ai/discover', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({quick:false})});
+    const d = await r.json();
+    if (d.ok) {
+      addMessage('system', `✅ Found Ollama at ${d.host} — reconnected!`);
+    } else {
+      addMessage('system', '❌ No Ollama found on LAN or Tailscale. Check that Ollama is running on a networked machine.');
+    }
+  } catch(e) {}
+  if (btn) { btn.textContent = '🔍 Scan LAN/Tailscale'; btn.disabled = false; }
+  checkStatus();
+}
+
+// ── Chat messages ─────────────────────────────────────────────────────────────
+function addMessage(role, content) {
+  const div = document.createElement('div');
+  div.className = `chat-msg ${role}`;
+  const ts = new Date().toLocaleTimeString();
+  div.innerHTML = `
+    <div class="msg-header">
+      <span class="msg-role">${role === 'user' ? '🧑 You' : '🤖 AI'}</span>
+      <span class="msg-ts">${ts}</span>
+    </div>
+    <div class="msg-body">${marked(content)}</div>`;
+  document.getElementById('chat-messages').appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth' });
+  return div.querySelector('.msg-body');
+}
+
+function marked(text) {
+  return text
+    .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code class="lang-$1">$2</code></pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\n/g, '<br>');
+}
+
+let _thinkingEl = null;
+function showThinking() {
+  const div = document.createElement('div');
+  div.className = 'chat-msg ai thinking';
+  div.innerHTML = '<div class="msg-body"><span class="dots">⠋</span> Thinking…</div>';
+  document.getElementById('chat-messages').appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth' });
+  _thinkingEl = div;
+  let i = 0;
+  const frames = ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏'];
+  const iv = setInterval(() => {
+    if (!div.isConnected) { clearInterval(iv); return; }
+    div.querySelector('.dots').textContent = frames[i++ % frames.length];
+  }, 100);
+}
+function removeThinking() { _thinkingEl?.remove(); _thinkingEl = null; }
+
+// ── Send message (also called by hands-free) ──────────────────────────────────
+async function sendMessage(text = null, isVoice = false) {
+  const input = document.getElementById('chat-input');
+  const msg   = (text || input.value).trim();
+  if (!msg) return;
+  if (!isVoice) { input.value = ''; addMessage('user', msg); }
+
+  showThinking();
+
+  try {
+    const r = await fetch(`${API}/api/ai/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId(), message: msg })
+    });
+    removeThinking();
+    const bodyEl = addMessage('ai', '');
+    const reader = r.body.getReader();
+    const dec    = new TextDecoder();
+    let full = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const line of dec.decode(value).split('\n')) {
+        if (line.startsWith('data: ') && !line.includes('[DONE]')) {
+          try {
+            const d = JSON.parse(line.slice(6));
+            full += d.token || '';
+            bodyEl.innerHTML = marked(full);
+            bodyEl.scrollIntoView({ behavior: 'smooth' });
+          } catch {}
+        }
+      }
+    }
+
+    // TTS
+    if (ttsEngine() !== 'off' && full) {
+      await speakText(full.slice(0, 500), isVoice);
+    } else if (isVoice) {
+      // No TTS but was a voice command — resume listening immediately
+      hfv.ttsEnded();
+    }
+
+  } catch (e) {
+    removeThinking();
+    addMessage('ai', `❌ Error: ${e.message}`);
+    if (isVoice) hfv.ttsEnded();
+  }
+}
+
+function quickPrompt(text) {
+  document.getElementById('chat-input').value = text;
+  sendMessage();
+}
+
+async function clearHistory() {
+  await fetch(`${API}/api/ai/session/${sessionId()}/clear`, { method: 'POST' });
+  document.getElementById('chat-messages').innerHTML = '';
+  addMessage('ai', '✅ History cleared.');
+}
+
+// ── TTS — tells the hands-free loop when audio starts/ends ───────────────────
+async function speakText(text, isVoice = false) {
+  const eng = ttsEngine();
+
+  if (eng === 'browser') {
+    const utt = new SpeechSynthesisUtterance(text);
+    if (isVoice) {
+      if (hfv.active) hfv.ttsBegan();
+      utt.onend = () => { if (hfv.active) hfv.ttsEnded(); };
+    }
+    window.speechSynthesis.speak(utt);
+    return;
+  }
+
+  if (eng === 'off') {
+    if (isVoice) hfv.ttsEnded();
+    return;
+  }
+
+  // edge-tts / pyttsx3 via server
+  try {
+    if (isVoice && hfv.active) hfv.ttsBegan();
+    const r = await fetch(`${API}/api/ai/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, engine: eng })
+    });
+
+    if (r.status === 200) {
+      // edge-tts returns audio bytes → play in browser
+      const blob = await r.blob();
+      const url  = URL.createObjectURL(blob);
+      const aud  = new Audio(url);
+      aud.onended = () => {
+        URL.revokeObjectURL(url);
+        if (isVoice && hfv.active) hfv.ttsEnded();
+      };
+      aud.onerror = () => {
+        if (isVoice && hfv.active) hfv.ttsEnded();
+      };
+      await aud.play();
+    } else {
+      // pyttsx3: plays server-side (204 response) — resume after brief pause
+      if (isVoice && hfv.active) {
+        // pyttsx3 is sync on server; response returns when done
+        hfv.ttsEnded();
+      }
+    }
+  } catch (e) {
+    console.error('TTS error', e);
+    if (isVoice && hfv.active) hfv.ttsEnded();
+  }
+}
+
+// ── VAD level visualizer ──────────────────────────────────────────────────────
+function startVADVisualizer() {
+  const bars = [0,1,2,3,4].map(i => document.getElementById(`vb${i}`));
+  const animate = () => {
+    if (!hfv._analyser || !hfv.active) {
+      bars.forEach(b => b.style.height = '4px');
+      requestAnimationFrame(animate);
+      return;
+    }
+    const buf = new Uint8Array(hfv._analyser.fftSize);
+    hfv._analyser.getByteTimeDomainData(buf);
+    // Sample 5 evenly-spaced bands
+    const step = Math.floor(buf.length / 5);
+    bars.forEach((b, i) => {
+      const s = Math.abs((buf[i * step] - 128) / 128);
+      const h = Math.max(4, Math.min(18, s * 120));
+      b.style.height = h + 'px';
+    });
+    requestAnimationFrame(animate);
+  };
+  animate();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+checkStatus();
+setInterval(checkStatus, 30000);
+startVADVisualizer();
+setTimeout(() => addMessage('ai',
+  'Hello! I\'m BlueTunth AI. Use the **🎙 button** to toggle hands-free mode — ' +
+  'I\'ll listen continuously, transcribe your voice, and read my answers aloud. ' +
+  'Adjust VAD sensitivity in the sidebar if I\'m triggering too easily.'), 400);
+</script>
+</body>
+</html>

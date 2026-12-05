@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth OBD2 Scanner</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/obd2.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body class="dark-bg">
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2" class="active">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+<div class="status-strip">
+  <span id="conn-badge" class="badge error">Disconnected</span>
+  <span id="protocol-display" class="badge classic" style="display:none; margin-left:6px"></span>
+  <span id="vin-display" class="vin-label"></span>
+  <a id="vehicle-history-btn" href="/vehicles" style="display:none;font-size:.72rem;
+    padding:3px 10px;border-radius:6px;background:rgba(0,212,255,.1);border:1px solid var(--cyan);
+    color:var(--cyan);text-decoration:none;font-weight:700">📋 Vehicle History →</a>
+</div>
+
+<!-- Auto-detect Banner -->
+<div id="autodetect-banner" class="autodetect-banner" style="display:none">
+  <span id="autodetect-status">Scanning...</span>
+</div>
+
+<!-- Connection Panel -->
+<div id="connect-panel" class="connect-panel">
+  <h2>Connect to OBD2 Adapter</h2>
+  <div class="connect-form">
+    <input id="bt-address" placeholder="Bluetooth Address (e.g. 00:1D:A5:68:98:8B)" />
+    <select id="bt-mode">
+      <option value="spp">Classic BT (SPP) - Most ELM327</option>
+      <option value="ble">BLE - Vgate iCar, etc.</option>
+    </select>
+    <input id="session-id" value="default" placeholder="Session ID" />
+    <button class="btn btn-primary btn-lg" onclick="createSession()">🔌 Connect &amp; Initialize</button>
+  </div>
+  <div id="connect-status" class="status-bar"></div>
+  <div class="quick-help">
+    <b>Common Adapter Addresses:</b> Most ELM327 dongles appear as "OBDII", "ELM327", or "V-Link" in BT scan.
+    Use the <a href="/">Bluetooth Scanner</a> to find your device address first.
+  </div>
+</div>
+
+<!-- Main Dashboard -->
+<div id="dashboard" class="dashboard" style="display:none">
+
+  <!-- Gauge Row -->
+  <div class="gauges-row">
+    <div class="gauge-card" id="gauge-rpm">
+      <canvas id="rpm-gauge" width="180" height="180"></canvas>
+      <div class="gauge-label">RPM</div>
+      <div class="gauge-value" id="val-rpm">---</div>
+    </div>
+    <div class="gauge-card" id="gauge-speed">
+      <canvas id="speed-gauge" width="180" height="180"></canvas>
+      <div class="gauge-label">SPEED km/h</div>
+      <div class="gauge-value" id="val-speed">---</div>
+    </div>
+    <div class="gauge-card" id="gauge-throttle">
+      <canvas id="throttle-gauge" width="180" height="180"></canvas>
+      <div class="gauge-label">THROTTLE %</div>
+      <div class="gauge-value" id="val-throttle">---</div>
+    </div>
+    <div class="gauge-card" id="gauge-load">
+      <canvas id="load-gauge" width="180" height="180"></canvas>
+      <div class="gauge-label">ENGINE LOAD %</div>
+      <div class="gauge-value" id="val-load">---</div>
+    </div>
+  </div>
+
+  <!-- Live Data Grid (Torque-style tiles) -->
+  <div class="live-grid" id="live-grid">
+    <div class="data-tile" id="tile-0105"><span class="tile-label">Coolant °C</span><span class="tile-val" id="tv-0105">--</span></div>
+    <div class="data-tile" id="tile-010F"><span class="tile-label">Intake Air °C</span><span class="tile-val" id="tv-010F">--</span></div>
+    <div class="data-tile" id="tile-0142"><span class="tile-label">Battery V</span><span class="tile-val" id="tv-0142">--</span></div>
+    <div class="data-tile" id="tile-010B"><span class="tile-label">Man. Pressure kPa</span><span class="tile-val" id="tv-010B">--</span></div>
+    <div class="data-tile" id="tile-0110"><span class="tile-label">MAF g/s</span><span class="tile-val" id="tv-0110">--</span></div>
+    <div class="data-tile" id="tile-012F"><span class="tile-label">Fuel Level %</span><span class="tile-val" id="tv-012F">--</span></div>
+    <div class="data-tile" id="tile-015E"><span class="tile-label">Fuel Rate L/h</span><span class="tile-val" id="tv-015E">--</span></div>
+    <div class="data-tile" id="tile-0146"><span class="tile-label">Ambient °C</span><span class="tile-val" id="tv-0146">--</span></div>
+    <div class="data-tile" id="tile-0133"><span class="tile-label">Baro kPa</span><span class="tile-val" id="tv-0133">--</span></div>
+    <div class="data-tile" id="tile-015C"><span class="tile-label">Oil Temp °C</span><span class="tile-val" id="tv-015C">--</span></div>
+    <div class="data-tile" id="tile-0106"><span class="tile-label">ST Fuel Trim %</span><span class="tile-val" id="tv-0106">--</span></div>
+    <div class="data-tile" id="tile-011F"><span class="tile-label">Run Time sec</span><span class="tile-val" id="tv-011F">--</span></div>
+  </div>
+
+  <!-- Control Panel -->
+  <div class="control-panel">
+    <div class="ctrl-group">
+      <h3>Live Stream</h3>
+      <button class="btn btn-success" onclick="startStream()" id="btn-stream-start">▶ Start Stream</button>
+      <button class="btn btn-danger" onclick="stopStream()" id="btn-stream-stop" disabled>⏹ Stop</button>
+      <label>Interval: <input type="number" id="stream-interval" value="1.0" min="0.5" max="10" step="0.5" style="width:55px"> sec</label>
+    </div>
+    <div class="ctrl-group">
+      <h3>Diagnostics</h3>
+      <button class="btn btn-warning" onclick="readDTCs()">🔴 Read DTCs</button>
+      <button class="btn btn-danger" onclick="clearDTCs()">🗑 Clear DTCs</button>
+      <button class="btn btn-info" onclick="readVIN()">📋 Read VIN</button>
+      <button class="btn btn-secondary" onclick="readVoltage()">⚡ Battery V</button>
+    </div>
+    <div class="ctrl-group">
+      <h3>Custom PID Query</h3>
+      <input id="custom-pid" placeholder="PID hex (e.g. 010C)" style="width:130px"/>
+      <button class="btn btn-primary" onclick="queryCustomPID()">Query</button>
+    </div>
+    <div class="ctrl-group">
+      <button class="btn btn-ghost" onclick="disconnect()">🔌 Disconnect</button>
+      <button class="btn btn-ghost" onclick="takeSnapshot()">📸 Snapshot</button>
+    </div>
+  </div>
+
+  <!-- DTCs Panel -->
+  <div id="dtc-panel" class="card" style="display:none">
+    <h3>Diagnostic Trouble Codes</h3>
+    <div id="dtc-list"></div>
+  </div>
+
+  <!-- Log -->
+  <div class="card">
+    <h3>Query Log <button class="btn btn-ghost btn-sm" onclick="clearLog()">Clear</button></h3>
+    <div id="query-log" class="terminal"></div>
+  </div>
+</div>
+
+<script src="/static/js/gauges.js"></script>
+<script src="/static/js/obd2.js"></script>
+</body>
+</html>

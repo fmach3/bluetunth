@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth - Smart OBD2 AI Adapter</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/" class="active">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+
+<div class="container">
+  <h1>Bluetooth Device Manager</h1>
+
+  <!-- Scan Controls -->
+  <div class="card">
+    <h2>Device Discovery</h2>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="scanBLE()">🔍 Scan BLE Devices</button>
+      <button class="btn btn-secondary" onclick="scanClassic()">📡 Scan Classic BT</button>
+      <button class="btn btn-ghost" onclick="loadCached()">📋 Show Cached</button>
+      <input type="number" id="scanTimeout" value="10" min="3" max="30" style="width:60px">
+      <span class="label">sec timeout</span>
+    </div>
+    <div id="scan-status" class="status-bar"></div>
+  </div>
+
+  <!-- Device List -->
+  <div class="card">
+    <h2>Discovered Devices <span id="device-count" class="badge">0</span></h2>
+    <div id="device-list" class="device-grid"></div>
+  </div>
+
+  <!-- Active Connections -->
+  <div class="card">
+    <h2>Active Connections</h2>
+    <button class="btn btn-ghost" onclick="refreshConnections()">🔄 Refresh</button>
+    <div id="connections-list" class="device-grid"></div>
+  </div>
+
+  <!-- Raw Command Terminal -->
+  <div class="card">
+    <h2>Raw Command Terminal</h2>
+    <div class="terminal-controls">
+      <select id="cmd-address"></select>
+      <input type="text" id="cmd-input" placeholder="AT command or OBD PID (e.g. ATZ, 010C)" />
+      <button class="btn btn-primary" onclick="sendRawCommand()">▶ Send</button>
+    </div>
+    <div id="terminal-output" class="terminal"></div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+const API = '';
+
+async function scanBLE() {
+  const timeout = document.getElementById('scanTimeout').value;
+  setStatus('scan-status', `Scanning BLE for ${timeout}s...`, 'info');
+  try {
+    const r = await fetch(`${API}/api/bluetooth/scan?timeout=${timeout}`);
+    const d = await r.json();
+    renderDevices(d.devices);
+    setStatus('scan-status', `Found ${d.count} BLE devices`, 'success');
+  } catch(e) { setStatus('scan-status', 'Scan failed: ' + e.message, 'error'); }
+}
+
+async function scanClassic() {
+  const timeout = document.getElementById('scanTimeout').value;
+  setStatus('scan-status', `Scanning Classic BT for ${timeout}s...`, 'info');
+  try {
+    const r = await fetch(`${API}/api/bluetooth/scan/classic?timeout=${timeout}`);
+    const d = await r.json();
+    renderDevices(d.devices);
+    setStatus('scan-status', `Found ${d.count} Classic BT devices`, 'success');
+  } catch(e) { setStatus('scan-status', 'Classic scan failed: ' + e.message, 'error'); }
+}
+
+async function loadCached() {
+  const r = await fetch(`${API}/api/bluetooth/devices`);
+  const d = await r.json();
+  renderDevices(d.devices);
+}
+
+function renderDevices(devices) {
+  document.getElementById('device-count').textContent = devices.length;
+  const list = document.getElementById('device-list');
+  if (!devices.length) { list.innerHTML = '<p class="empty">No devices found.</p>'; return; }
+  list.innerHTML = devices.map(d => `
+    <div class="device-card ${d.likely_obd2 ? 'obd2-device' : ''}">
+      <div class="device-name">${d.name || 'Unknown'} ${d.likely_obd2 ? '🚗' : ''}</div>
+      <div class="device-addr">${d.address}</div>
+      <div class="device-meta">
+        <span class="badge ${d.type === 'BLE' ? 'ble' : 'classic'}">${d.type || 'BLE'}</span>
+        ${d.rssi != null ? `<span class="rssi">📶 ${d.rssi} dBm</span>` : ''}
+      </div>
+      ${d.service_uuids?.length ? `<div class="uuids">${d.service_uuids.slice(0,3).join(', ')}</div>` : ''}
+      <div class="device-actions">
+        <button class="btn btn-sm btn-primary" onclick="connectSPP('${d.address}')">Connect SPP</button>
+        <button class="btn btn-sm btn-secondary" onclick="connectBLE('${d.address}')">Connect BLE</button>
+        <button class="btn btn-sm btn-ghost" onclick="getServices('${d.address}')">Services</button>
+        ${d.likely_obd2 ? `<a class="btn btn-sm btn-obd2" href="/obd2">OBD2 →</a>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+async function connectSPP(addr) {
+  const r = await fetch(`${API}/api/bluetooth/connect`, {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({address: addr, mode: 'spp'})});
+  const d = await r.json();
+  alert(d.connected ? `✅ Connected to ${addr}` : `❌ Failed: ${d.error||'unknown'}`);
+  refreshConnections();
+}
+
+async function connectBLE(addr) {
+  const r = await fetch(`${API}/api/bluetooth/connect`, {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({address: addr, mode: 'ble'})});
+  const d = await r.json();
+  alert(d.connected ? `✅ BLE Connected to ${addr}` : `❌ Failed: ${d.error||'unknown'}`);
+  refreshConnections();
+}
+
+async function getServices(addr) {
+  const r = await fetch(`${API}/api/bluetooth/services/${addr}`);
+  const d = await r.json();
+  const svcs = d.services?.map(s => `• ${s.uuid} (${s.description})\n` +
+    s.characteristics.map(c => `  - ${c.uuid} [${c.properties.join(',')}]`).join('\n')).join('\n');
+  alert(`Services for ${addr}:\n\n${svcs || 'None found'}`);
+}
+
+async function refreshConnections() {
+  const r = await fetch(`${API}/api/bluetooth/connections`);
+  const d = await r.json();
+  const list = document.getElementById('connections-list');
+  const addr = document.getElementById('cmd-address');
+  addr.innerHTML = '';
+  if (!d.connections?.length) {
+    list.innerHTML = '<p class="empty">No active connections.</p>'; return;
+  }
+  list.innerHTML = d.connections.map(c => `
+    <div class="device-card connected">
+      <div class="device-name">${c.address}</div>
+      <span class="badge ${c.type==='BLEConnection'?'ble':'classic'}">${c.type}</span>
+      <span class="badge ${c.connected?'success':'error'}">${c.connected?'Connected':'Disconnected'}</span>
+      <button class="btn btn-sm btn-danger" onclick="disconnect('${c.address}')">Disconnect</button>
+    </div>`).join('');
+  d.connections.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.address; opt.textContent = c.address;
+    addr.appendChild(opt);
+  });
+}
+
+async function disconnect(addr) {
+  await fetch(`${API}/api/bluetooth/disconnect`, {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({address: addr})});
+  refreshConnections();
+}
+
+async function sendRawCommand() {
+  const addr = document.getElementById('cmd-address').value;
+  const cmd = document.getElementById('cmd-input').value.trim();
+  if (!addr || !cmd) return;
+  const r = await fetch(`${API}/api/bluetooth/raw`, {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({address: addr, command: cmd})});
+  const d = await r.json();
+  const out = document.getElementById('terminal-output');
+  out.innerHTML += `<div><span class="cmd">&gt; ${cmd}</span><span class="resp">${d.response || d.error || 'no response'}</span></div>`;
+  out.scrollTop = out.scrollHeight;
+}
+
+function setStatus(id, msg, type) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = `status-bar status-${type}`;
+}
+
+refreshConnections();
+</script>
+</body>
+</html>

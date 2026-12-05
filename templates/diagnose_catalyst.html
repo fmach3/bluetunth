@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BlueTunth — Catalytic Converter Test</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;--border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;--purple:#a78bfa;
+  --accent:#f5a623;
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif}
+#app{display:flex;flex-direction:column;height:100vh}
+#topbar{display:flex;align-items:center;gap:12px;height:62px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+#topbar .logo{font-size:.9rem;font-weight:700;color:var(--accent);white-space:nowrap}
+.spacer{flex:1}
+#nav-links{display:flex;gap:2px;font-size:.76rem}
+#nav-links a{color:var(--text2);text-decoration:none;padding:3px 7px;border-radius:5px;border:1px solid var(--border);white-space:nowrap}
+#nav-links a:hover{border-color:var(--cyan);color:var(--cyan)}
+#conn-status{font-size:.75rem;padding:2px 9px;border-radius:20px;border:1px solid}
+#conn-status.disconnected{color:var(--red);border-color:var(--red)}
+#conn-status.connected{color:var(--green);border-color:var(--green)}
+
+#content{flex:1;display:grid;grid-template-columns:1fr 340px;overflow:hidden}
+#main-panel{padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+#side-panel{background:var(--bg2);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+
+/* O2 oscilloscope */
+#scope-wrap{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px}
+#scope-wrap h3{font-size:.72rem;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin-bottom:8px}
+canvas#scope{width:100%;border-radius:6px;background:#020609}
+
+/* metric cards */
+.m-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mc{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.mc-lbl{font-size:.64rem;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin-bottom:3px}
+.mc-val{font-size:1.4rem;font-weight:700;font-family:monospace}
+.mc-sub{font-size:.7rem;color:var(--text2);margin-top:2px}
+.mc.good{border-color:var(--green)} .mc.warn{border-color:var(--orange)} .mc.bad{border-color:var(--red)}
+
+/* efficiency meter */
+#eff-box{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px}
+#eff-label{font-size:.7rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px}
+#eff-score{font-size:3rem;font-weight:900;font-family:monospace;text-align:center;line-height:1;color:var(--green)}
+#eff-sub{font-size:.78rem;text-align:center;color:var(--text2);margin-top:4px}
+#eff-verdict{font-size:.78rem;padding:8px 10px;border-radius:7px;background:var(--bg3);border:1px solid var(--border);margin-top:10px}
+#eff-bar-outer{height:10px;background:var(--bg3);border-radius:5px;overflow:hidden;margin-top:8px}
+#eff-bar{height:100%;width:0%;border-radius:5px;transition:width .6s,background .4s}
+
+/* side */
+#side-title{padding:10px 14px;border-bottom:1px solid var(--border);font-size:.78rem;font-weight:600;color:var(--accent);flex-shrink:0}
+#sig-log{flex:1;overflow-y:auto;padding:8px;font-size:.71rem;font-family:monospace}
+.se{padding:3px 0;border-bottom:1px solid rgba(30,40,64,.4);display:flex;gap:6px}
+.se-ts{color:var(--text2);flex-shrink:0;width:55px}
+.se-m{color:var(--text3)} .se-m.w{color:var(--orange)} .se-m.a{color:var(--red)} .se-m.g{color:var(--green)}
+
+/* overlay */
+#overlay{position:fixed;inset:0;background:rgba(6,10,16,.94);display:flex;align-items:center;justify-content:center;z-index:200}
+#ov-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:28px 32px;width:360px}
+#ov-box h2{font-size:1rem;color:var(--accent);margin-bottom:6px}
+#ov-box p{font-size:.78rem;color:var(--text2);margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field label{font-size:.68rem;text-transform:uppercase;color:var(--text2)}
+.field input,.field select{background:var(--bg3);border:1px solid var(--border);border-radius:7px;padding:8px;color:var(--text);font-size:.88rem;outline:none}
+.field input:focus,.field select:focus{border-color:var(--cyan)}
+#go-btn{width:100%;padding:10px;background:var(--accent);color:#000;border:none;border-radius:8px;font-size:.92rem;font-weight:700;cursor:pointer}
+#det-row{background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:.78rem;color:#7ab8f5;min-height:32px;display:flex;align-items:center}
+#ov-err{font-size:.75rem;color:var(--red);min-height:14px;margin-top:6px}
+#bottombar{height:28px;background:var(--bg2);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 18px;font-size:.7rem;color:var(--text2);flex-shrink:0}
+.bs span{color:var(--cyan);font-family:monospace}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <span class="logo">♻️ Catalytic Converter Test</span>
+    <span id="conn-status" class="disconnected">● Disconnected</span>
+    <div class="spacer"></div>
+        <div id="nav-links">
+      <a href="/">Bluetooth</a>
+      <a href="/obd2">OBD2</a>
+      <a href="/gauges">Gauges</a>
+      <a href="/diagnostics">🔬 Diagnostics</a>
+      <a href="/sweep">🔁 Sweep</a>
+      <a href="/graph">📈 Graph</a>
+      <a href="/vehicles">🚗 Vehicles</a>
+      <a href="/chat">AI Chat</a>
+      <a href="/puppet-panel">🎮 Puppet</a>
+    </div>
+  </div>
+  <div id="content">
+    <div id="main-panel">
+      <div class="m-row">
+        <div class="mc" id="mc-up">
+          <div class="mc-lbl">O2 Upstream (B1S1)</div>
+          <div class="mc-val" id="v-up" style="color:var(--purple)">--</div>
+          <div class="mc-sub" id="s-up">Pre-cat voltage</div>
+        </div>
+        <div class="mc" id="mc-dn">
+          <div class="mc-lbl">O2 Downstream (B1S2)</div>
+          <div class="mc-val" id="v-dn" style="color:var(--orange)">--</div>
+          <div class="mc-sub" id="s-dn">Post-cat voltage</div>
+        </div>
+        <div class="mc" id="mc-sw-up">
+          <div class="mc-lbl">Upstream Switch Rate</div>
+          <div class="mc-val" id="v-sw-up">--</div>
+          <div class="mc-sub">switches/min (healthy: >15)</div>
+        </div>
+        <div class="mc" id="mc-sw-dn">
+          <div class="mc-lbl">Downstream Switch Rate</div>
+          <div class="mc-val" id="v-sw-dn">--</div>
+          <div class="mc-sub">switches/min (healthy: &lt;5)</div>
+        </div>
+        <div class="mc" id="mc-rpm">
+          <div class="mc-lbl">Engine RPM</div>
+          <div class="mc-val" id="v-rpm" style="color:var(--cyan)">--</div>
+          <div class="mc-sub">Keep above 1800 for best results</div>
+        </div>
+        <div class="mc" id="mc-cool">
+          <div class="mc-lbl">Coolant Temp</div>
+          <div class="mc-val" id="v-cool" style="color:var(--orange)">--</div>
+          <div class="mc-sub">Must be at full temp</div>
+        </div>
+      </div>
+      <div id="scope-wrap">
+        <h3>O2 Voltage — Live Oscilloscope  <span style="color:var(--purple)">▬ Upstream</span>  <span style="color:var(--orange)">▬ Downstream</span></h3>
+        <canvas id="scope" height="140"></canvas>
+      </div>
+      <div id="eff-box">
+        <div id="eff-label">Catalyst Efficiency Score</div>
+        <div id="eff-score">--</div>
+        <div id="eff-sub">Collecting data…</div>
+        <div id="eff-bar-outer"><div id="eff-bar"></div></div>
+        <div id="eff-verdict" style="color:var(--text2)">Warming up — ensure engine is at full operating temperature before interpreting results.</div>
+      </div>
+    </div>
+    <div id="side-panel">
+      <div id="side-title">♻️ Catalyst Diagnosis Log</div>
+      <div id="sig-log"></div>
+    </div>
+  </div>
+  <div id="bottombar">
+    <div class="bs">Up Swing <span id="b-swing-up">--</span> V</div>
+    <div class="bs">Dn Swing <span id="b-swing-dn">--</span> V</div>
+    <div class="bs">Ratio <span id="b-ratio">--</span></div>
+    <div class="bs">Samples <span id="b-samples">0</span></div>
+  </div>
+</div>
+
+<!-- Connect overlay -->
+<div id="overlay">
+  <div id="ov-box">
+    <h2>♻️ Catalytic Converter Test</h2>
+    <p>Compares upstream vs downstream O2 switching frequency to assess catalyst efficiency.</p>
+    <div id="det-row"><span id="det-txt">🔍 Checking for active session…</span></div>
+    <div class="field"><label>Bluetooth Address</label><input id="inp-addr" placeholder="00:1D:A5:68:98:8A"></div>
+    <div class="field"><label>Mode</label>
+      <select id="inp-mode"><option value="spp">Classic BT / SPP</option><option value="ble">BLE</option></select>
+    </div>
+    <button id="go-btn" onclick="doConnect()">Start Test</button>
+    <div id="ov-err"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+let sessionId='default', socket=null, streaming=false;
+const PIDS=['010C','0105','0114','0115'];
+const histUp=[], histDn=[], MAX=120;
+let upSwitches=0, dnSwitches=0, lastUp=null, lastDn=null, samples=0;
+const scopeData={up:[],dn:[]};
+const SCOPE_W=400;
+
+// autodetect
+window.addEventListener('DOMContentLoaded',async()=>{
+  try{
+    const r=await fetch('/api/obd2/autodetect');const d=await r.json();
+    if(d.active_sessions?.length){
+      const s=d.active_sessions[0];sessionId=s.session_id;
+      document.getElementById('det-txt').textContent='♻️ Resuming session...';
+      onConnected({protocol:s.protocol,resumed:true});return;
+    }
+    const b=d.obd2_candidates?.[0];
+    if(b){document.getElementById('inp-addr').value=b.address;
+      document.getElementById('det-txt').innerHTML=`✅ Found: <b style="color:var(--cyan)">${b.name||b.address}</b>`;}
+    else document.getElementById('det-txt').textContent='No adapter found — enter manually.';
+  }catch(e){document.getElementById('det-txt').textContent='Autodetect error: '+e.message;}
+});
+
+async function doConnect(){
+  const addr=document.getElementById('inp-addr').value.trim();
+  const mode=document.getElementById('inp-mode').value;
+  if(!addr){document.getElementById('ov-err').textContent='Enter address.';return;}
+  document.getElementById('go-btn').disabled=true;document.getElementById('go-btn').textContent='Connecting…';
+  try{
+    const r=await fetch('/api/obd2/session/create',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({address:addr,mode,session_id:sessionId,port:1})});
+    const d=await r.json();if(!d.ok)throw new Error(d.error||'failed');
+    onConnected({protocol:d.protocol});
+  }catch(e){document.getElementById('ov-err').textContent='❌ '+e.message;
+    document.getElementById('go-btn').disabled=false;document.getElementById('go-btn').textContent='Start Test';}
+}
+
+function onConnected(info){
+  document.getElementById('overlay').style.display='none';
+  setCS('connected','● Connected');
+  initSocket();setTimeout(startStream,info.resumed?300:700);
+}
+
+function initSocket(){
+  socket=io();
+  socket.on('obd2_data',msg=>{if(msg.session_id!==sessionId)return;onData(msg.data);});
+}
+
+async function startStream(){
+  if(streaming)return;
+  const r=await fetch('/api/obd2/stream/start',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({session_id:sessionId,pids:PIDS,interval:0.5})});
+  const d=await r.json();
+  if(d.ok){streaming=true;slog('Stream started @ 0.5s','g');}
+  else slog('Stream failed: '+d.error,'a');
+}
+
+function onData(data){
+  const g=pid=>{const r=data[pid];return(r&&r.value!=null&&!r.error)?r.value:null;};
+  const rpm=g('010C'),cool=g('0105'),up=g('0114'),dn=g('0115');
+  samples++;
+  if(rpm!=null){setEl('v-rpm',rpm.toFixed(0));
+    document.getElementById('mc-rpm').className='mc '+(rpm>1800?'good':'warn');}
+  if(cool!=null){setEl('v-cool',cool.toFixed(0)+'°C');
+    document.getElementById('mc-cool').className='mc '+(cool>75?'good':'warn');}
+  if(up!=null){
+    setEl('v-up',up.toFixed(3)+' V');
+    histUp.push(up);if(histUp.length>MAX)histUp.shift();
+    scopeData.up.push(up);if(scopeData.up.length>SCOPE_W)scopeData.up.shift();
+    if(lastUp!=null){const cross=(lastUp<0.45&&up>=0.45)||(lastUp>=0.45&&up<0.45);if(cross)upSwitches++;}
+    lastUp=up;
+  }
+  if(dn!=null){
+    setEl('v-dn',dn.toFixed(3)+' V');
+    histDn.push(dn);if(histDn.length>MAX)histDn.shift();
+    scopeData.dn.push(dn);if(scopeData.dn.length>SCOPE_W)scopeData.dn.shift();
+    if(lastDn!=null){const cross=(lastDn<0.45&&dn>=0.45)||(lastDn>=0.45&&dn<0.45);if(cross)dnSwitches++;}
+    lastDn=dn;
+  }
+  setEl('b-samples',samples);
+  if(samples%10===0)analyze();
+  drawScope();
+}
+
+function analyze(){
+  const elapsedMin=samples*0.5/60;
+  const upRate=upSwitches/Math.max(elapsedMin,0.05);
+  const dnRate=dnSwitches/Math.max(elapsedMin,0.05);
+  setEl('v-sw-up',upRate.toFixed(1));
+  setEl('v-sw-dn',dnRate.toFixed(1));
+  document.getElementById('mc-sw-up').className='mc '+(upRate>15?'good':upRate>8?'warn':'bad');
+  document.getElementById('mc-sw-dn').className='mc '+(dnRate<5?'good':dnRate<12?'warn':'bad');
+
+  const swUp=histUp.length>2?Math.max(...histUp)-Math.min(...histUp):0;
+  const swDn=histDn.length>2?Math.max(...histDn)-Math.min(...histDn):0;
+  setEl('b-swing-up',swUp.toFixed(3));setEl('b-swing-dn',swDn.toFixed(3));
+  const ratio=swUp>0.05?(1-(swDn/swUp))*100:null;
+  setEl('b-ratio',ratio!=null?ratio.toFixed(0)+'%':'--');
+
+  // Efficiency score: ratio of upstream to downstream switching rate
+  let eff=null;
+  if(upRate>5){
+    const switchRatio=Math.min(1,dnRate/Math.max(upRate,0.1));
+    eff=Math.max(0,Math.round((1-switchRatio)*100));
+  }
+  if(eff!=null){
+    const es=document.getElementById('eff-score');
+    es.textContent=eff;
+    es.style.color=eff>75?'var(--green)':eff>40?'var(--orange)':'var(--red)';
+    document.getElementById('eff-bar').style.width=eff+'%';
+    document.getElementById('eff-bar').style.background=eff>75?'var(--green)':eff>40?'var(--orange)':'var(--red)';
+    const v=document.getElementById('eff-verdict');
+    if(eff>75){v.textContent='✅ Catalyst functioning well. Downstream O2 is stable while upstream cycles normally.';v.style.color='var(--green)';}
+    else if(eff>40){v.textContent='⚠️ Catalyst degraded. Downstream O2 showing increased switching — efficiency reduced.';v.style.color='var(--orange)';
+      if(samples%30===0)slog(`Eff ${eff}% — downstream mimicking upstream (rate ${dnRate.toFixed(1)}/min)`,'w');}
+    else{v.textContent='🔴 Catalyst FAILING or FAILED. Downstream O2 switching at near upstream rate — no conversion occurring.';v.style.color='var(--red)';
+      if(samples%20===0)slog(`FAILING CATALYST — eff ${eff}%, up ${upRate.toFixed(0)}/min, dn ${dnRate.toFixed(0)}/min`,'a');}
+    document.getElementById('eff-sub').textContent=`Up: ${upRate.toFixed(1)}/min  |  Dn: ${dnRate.toFixed(1)}/min  |  ${samples} samples`;
+  }
+}
+
+function drawScope(){
+  const cv=document.getElementById('scope');
+  const W=cv.offsetWidth,H=150;
+  if(cv.width!==W){cv.width=W;cv.height=H;}
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#020609';ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(30,58,95,.4)';ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=i*(H/4);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  ctx.fillStyle='rgba(100,116,139,.4)';ctx.font='10px monospace';
+  ['1.0','0.75','0.5','0.25','0.0'].forEach((t,i)=>{ctx.fillText(t,2,i*(H/4)+10);});
+  const drawLine=(arr,color)=>{if(arr.length<2)return;
+    ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();
+    const step=W/Math.max(arr.length-1,1);
+    arr.forEach((v,i)=>{const x=i*step,y=H-(v/1.2)*H;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+    ctx.stroke();};
+  const viewUp=scopeData.up.slice(-Math.floor(W/2));
+  const viewDn=scopeData.dn.slice(-Math.floor(W/2));
+  drawLine(viewUp,'rgba(167,139,250,.85)');
+  drawLine(viewDn,'rgba(245,166,35,.85)');
+  // 0.45V threshold
+  ctx.strokeStyle='rgba(100,116,139,.3)';ctx.setLineDash([4,4]);
+  const ty=H-(0.45/1.2)*H;ctx.beginPath();ctx.moveTo(0,ty);ctx.lineTo(W,ty);ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function setEl(id,v){const e=document.getElementById(id);if(e)e.textContent=v;}
+function setCS(cls,txt){const e=document.getElementById('conn-status');e.className=cls;e.textContent=txt;}
+function slog(msg,type){
+  const log=document.getElementById('sig-log');
+  const ts=new Date().toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const d=document.createElement('div');d.className='se';
+  d.innerHTML=`<span class="se-ts">${ts}</span><span class="se-m ${type||''}">${msg}</span>`;
+  log.prepend(d);if(log.children.length>150)log.lastElementChild.remove();
+}
+</script>
+</body>
+</html>

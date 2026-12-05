@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BlueTunth — Full Diagnostic Sweep</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;
+  --border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;
+  --purple:#a78bfa;--yellow:#fbbf24;--blue:#3b82f6;
+}
+html,body{width:100%;min-height:100vh;background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ── Nav ── */
+.navbar{display:flex;align-items:center;gap:12px;height:66px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.logo-link{display:flex;align-items:center;gap:8px;text-decoration:none}
+.nav-logo{height:50px;width:50px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(0,212,255,.45))}
+.nav-wordmark{font-size:1.1rem;font-weight:900;letter-spacing:-.3px}
+.nav-wordmark span{color:var(--cyan)}
+.nav-links{display:flex;gap:2px;margin-left:auto;font-size:.76rem;flex-wrap:wrap}
+.nav-links a{color:var(--text2);text-decoration:none;padding:4px 8px;border-radius:6px;
+  border:1px solid transparent;transition:all .15s;white-space:nowrap}
+.nav-links a:hover,.nav-links a.active{border-color:var(--border2);color:var(--cyan);background:rgba(0,212,255,.06)}
+.nav-links a.nav-diag{color:#a78bfa}
+.nav-links a.nav-diag:hover,.nav-links a.nav-diag.active{background:#1e1535;color:#c4b5fd;border-color:#4c1d95}
+#conn-badge{font-size:.72rem;padding:2px 10px;border-radius:20px;border:1px solid var(--border);
+  color:var(--text2);margin-left:6px;white-space:nowrap}
+#conn-badge.live{color:var(--green);border-color:var(--green)}
+
+/* ── Progress header ── */
+#sweep-header{background:var(--bg2);border-bottom:1px solid var(--border);padding:18px 24px}
+#sweep-title{font-size:1.1rem;font-weight:800;display:flex;align-items:center;gap:10px}
+#sweep-title .icon{font-size:1.3rem}
+#sweep-subtitle{font-size:.78rem;color:var(--text2);margin-top:3px}
+#master-bar-outer{height:8px;background:var(--bg3);border-radius:4px;margin-top:14px;overflow:hidden}
+#master-bar{height:100%;width:0%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--blue));
+  transition:width .5s ease}
+#sweep-status-row{display:flex;align-items:center;gap:16px;margin-top:8px;font-size:.75rem;color:var(--text2)}
+#current-test-label{color:var(--cyan);font-weight:600}
+#test-timer{font-family:monospace;color:var(--text3)}
+#sweep-phase{margin-left:auto;padding:3px 10px;border-radius:10px;border:1px solid var(--border);font-size:.7rem}
+
+/* ── Main layout ── */
+#content{display:grid;grid-template-columns:1fr 360px;max-width:1500px;margin:0 auto;gap:0;min-height:calc(100vh - 140px)}
+
+/* ── Left: live monitor ── */
+#live-panel{padding:16px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--border)}
+#live-title{font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:var(--text2)}
+#live-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.lc{background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:10px 12px;transition:border-color .3s}
+.lc.active{border-color:var(--cyan)}
+.lc.good{border-color:var(--green);box-shadow:0 0 10px rgba(52,211,153,.15)}
+.lc.warn{border-color:var(--orange);box-shadow:0 0 10px rgba(245,166,35,.12)}
+.lc.bad{border-color:var(--red);box-shadow:0 0 10px rgba(255,59,48,.15)}
+.lc-label{font-size:.62rem;text-transform:uppercase;letter-spacing:.5px;color:var(--text2)}
+.lc-value{font-size:1.25rem;font-weight:700;font-family:monospace;margin-top:2px}
+.lc-unit{font-size:.65rem;color:var(--text2)}
+#canvas-box{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px}
+#canvas-box h4{font-size:.65rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px}
+#sweep-canvas{width:100%;background:#020609;border-radius:6px;display:block}
+#current-analysis{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px;min-height:80px}
+#cur-analysis-title{font-size:.68rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px}
+#cur-analysis-text{font-size:.82rem;color:var(--text3);line-height:1.55}
+
+/* ── Right: results panel ── */
+#results-panel{padding:14px;overflow-y:auto;background:var(--bg2)}
+#results-title{font-size:.68rem;text-transform:uppercase;letter-spacing:1px;color:var(--text2);margin-bottom:12px}
+.result-row{
+  background:var(--bg3);border:1px solid var(--border);border-radius:10px;
+  padding:12px 14px;margin-bottom:8px;animation:fadeIn .4s ease;
+  display:flex;align-items:center;gap:12px;
+}
+.result-row.pending{opacity:.4}
+.result-row.running{border-color:var(--cyan);box-shadow:0 0 12px rgba(0,212,255,.1)}
+.rr-icon{font-size:1.3rem;width:32px;text-align:center;flex-shrink:0}
+.rr-body{flex:1;min-width:0}
+.rr-name{font-size:.82rem;font-weight:700}
+.rr-sub{font-size:.68rem;color:var(--text2);margin-top:1px}
+.rr-score{font-size:1.5rem;font-weight:900;font-family:monospace;flex-shrink:0;text-align:right}
+.rr-bar{height:3px;border-radius:2px;background:var(--border);margin-top:4px;overflow:hidden}
+.rr-bar-fill{height:100%;border-radius:2px;transition:width .6s}
+.rr-spinner{width:22px;height:22px;border:2px solid var(--border);border-top-color:var(--cyan);
+  border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0}
+
+/* ── Final report ── */
+#report{display:none;animation:fadeIn .5s ease;padding:16px}
+#report-card{background:var(--bg2);border:1px solid var(--border2);border-radius:14px;overflow:hidden}
+#report-top{background:linear-gradient(135deg,#06101e,#0d1a38);padding:24px;text-align:center}
+#report-overall{font-size:5rem;font-weight:900;font-family:monospace;line-height:1}
+#report-grade{font-size:1rem;font-weight:700;margin-top:4px;text-transform:uppercase;letter-spacing:1px}
+#report-date{font-size:.7rem;color:var(--text2);margin-top:6px}
+#report-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--border)}
+.rg-cell{background:var(--bg2);padding:14px 10px;text-align:center}
+.rg-icon{font-size:1.4rem;margin-bottom:4px}
+.rg-name{font-size:.62rem;color:var(--text2);text-transform:uppercase;letter-spacing:.4px}
+.rg-score{font-size:1.4rem;font-weight:800;font-family:monospace;margin-top:2px}
+.rg-status{font-size:.62rem;margin-top:2px;font-weight:600}
+#report-findings{padding:18px}
+#report-findings h3{font-size:.7rem;text-transform:uppercase;color:var(--text2);letter-spacing:.8px;margin-bottom:10px}
+.finding{display:flex;gap:10px;margin-bottom:8px;font-size:.8rem;line-height:1.45}
+.finding-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-top:5px}
+#report-actions{padding:0 18px 18px;display:flex;gap:10px;flex-wrap:wrap}
+.ra-btn{padding:8px 16px;border-radius:8px;border:none;cursor:pointer;font-size:.8rem;font-weight:700}
+.ra-primary{background:var(--cyan);color:#000}
+.ra-secondary{background:var(--bg3);border:1px solid var(--border2);color:var(--text3)}
+.ra-btn:hover{opacity:.85}
+
+/* ── Overlay ── */
+#overlay{position:fixed;inset:0;background:rgba(6,10,16,.95);display:flex;align-items:center;justify-content:center;z-index:200}
+#ov-box{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:32px 36px;width:400px;max-width:95vw}
+#ov-box h2{font-size:1.1rem;color:var(--cyan);margin-bottom:6px;display:flex;align-items:center;gap:8px}
+#ov-desc{font-size:.8rem;color:var(--text2);margin-bottom:18px;line-height:1.55}
+.test-list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.tl-item{font-size:.68rem;padding:3px 8px;border-radius:5px;background:var(--bg3);border:1px solid var(--border);color:var(--text2)}
+#det-row{background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;
+  margin-bottom:12px;font-size:.78rem;color:#7ab8f5;min-height:32px;display:flex;align-items:center}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field label{font-size:.67rem;text-transform:uppercase;letter-spacing:.5px;color:var(--text2)}
+.field input,.field select{background:var(--bg3);border:1px solid var(--border);border-radius:7px;
+  padding:8px 10px;color:var(--text);font-size:.88rem;outline:none;transition:border-color .2s}
+.field input:focus,.field select:focus{border-color:var(--cyan)}
+#go-btn{width:100%;padding:11px;background:var(--cyan);color:#000;border:none;
+  border-radius:8px;font-size:.94rem;font-weight:800;cursor:pointer;margin-top:4px}
+#go-btn:hover{opacity:.88}
+#ov-err{font-size:.75rem;color:var(--red);margin-top:6px;min-height:14px}
+.duration-row{display:flex;gap:8px;margin-bottom:14px}
+.dur-opt{flex:1;padding:8px;border-radius:8px;background:var(--bg3);border:2px solid var(--border);
+  text-align:center;cursor:pointer;transition:border-color .2s}
+.dur-opt.sel{border-color:var(--cyan);background:rgba(0,212,255,.07)}
+.dur-opt .d-val{font-size:1rem;font-weight:700;color:var(--cyan);font-family:monospace}
+.dur-opt .d-label{font-size:.64rem;color:var(--text2);margin-top:2px}
+</style>
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="nav-wordmark">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep" class="active">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+<div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);font-size:.74rem">
+  <span id="conn-badge">● Not Connected</span>
+</div>
+
+<div id="sweep-header">
+  <div id="sweep-title"><span class="icon">🔁</span><span id="sweep-title-text">Full Diagnostic Sweep</span></div>
+  <div id="sweep-subtitle">10 tests • All major vehicle systems • ~5 minutes</div>
+  <div id="master-bar-outer"><div id="master-bar"></div></div>
+  <div id="sweep-status-row">
+    <span id="current-test-label">Ready</span>
+    <span id="test-timer"></span>
+    <span id="sweep-phase" style="color:var(--text2)">Waiting</span>
+  </div>
+</div>
+
+<div id="content">
+  <!-- Left: live data -->
+  <div id="live-panel">
+    <div id="live-title">Live Sensor Data</div>
+    <div id="live-grid">
+      <div class="lc" id="lc-rpm">    <div class="lc-label">RPM</div>    <div class="lc-value" id="lv-rpm">--</div><div class="lc-unit">rpm</div></div>
+      <div class="lc" id="lc-spd">    <div class="lc-label">Speed</div>  <div class="lc-value" id="lv-spd">--</div><div class="lc-unit">km/h</div></div>
+      <div class="lc" id="lc-cool">   <div class="lc-label">Coolant</div><div class="lc-value" id="lv-cool">--</div><div class="lc-unit">°C</div></div>
+      <div class="lc" id="lc-stft">   <div class="lc-label">STFT B1</div><div class="lc-value" id="lv-stft">--</div><div class="lc-unit">%</div></div>
+      <div class="lc" id="lc-ltft">   <div class="lc-label">LTFT B1</div><div class="lc-value" id="lv-ltft">--</div><div class="lc-unit">%</div></div>
+      <div class="lc" id="lc-maf">    <div class="lc-label">MAF</div>    <div class="lc-value" id="lv-maf">--</div><div class="lc-unit">g/s</div></div>
+      <div class="lc" id="lc-baro">    <div class="lc-label">Baro</div>    <div class="lc-value" id="lv-baro">--</div><div class="lc-unit">kPa</div></div>
+      <div class="lc" id="lc-timing"> <div class="lc-label">Timing</div> <div class="lc-value" id="lv-timing">--</div><div class="lc-unit">°BTDC</div></div>
+      <div class="lc" id="lc-o2u">    <div class="lc-label">O2 B1S1</div><div class="lc-value" id="lv-o2u">--</div><div class="lc-unit">V</div></div>
+      <div class="lc" id="lc-o2d">    <div class="lc-label">O2 B1S2</div><div class="lc-value" id="lv-o2d">--</div><div class="lc-unit">V</div></div>
+      <div class="lc" id="lc-load">   <div class="lc-label">Eng Load</div><div class="lc-value" id="lv-load">--</div><div class="lc-unit">%</div></div>
+      <div class="lc" id="lc-volts">  <div class="lc-label">Battery</div><div class="lc-value" id="lv-volts">--</div><div class="lc-unit">V</div></div>
+      <div class="lc" id="lc-iat">    <div class="lc-label">IAT</div>    <div class="lc-value" id="lv-iat">--</div><div class="lc-unit">°C</div></div>
+      <div class="lc" id="lc-tps">    <div class="lc-label">Throttle</div><div class="lc-value" id="lv-tps">--</div><div class="lc-unit">%</div></div>
+      <div class="lc" id="lc-tps" style="display:none"></div>
+      <div class="lc" id="lc-tps2" style="display:none"></div>
+    </div>
+    <div id="canvas-box">
+      <h4>Live chart — <span id="chart-label" style="color:var(--cyan)">Waiting for test</span></h4>
+      <canvas id="sweep-canvas" height="110"></canvas>
+    </div>
+    <div id="current-analysis">
+      <div id="cur-analysis-title">Analysis</div>
+      <div id="cur-analysis-text">Connect your OBD2 adapter and start the sweep to begin. All 10 systems will be tested automatically.</div>
+    </div>
+  </div>
+
+  <!-- Right: results -->
+  <div id="results-panel">
+    <div id="results-title">Diagnostic Results</div>
+    <div id="results-list"></div>
+    <div id="report"></div>
+  </div>
+</div>
+
+<!-- Connect overlay -->
+<div id="overlay">
+  <div id="ov-box">
+    <h2>🔁 Full Diagnostic Sweep</h2>
+    <div id="ov-desc">Automatically tests all major vehicle systems in sequence and produces a full health report. Keep the engine running throughout.</div>
+    <div class="test-list">
+      <span class="tl-item">💨 Exhaust Leak</span><span class="tl-item">♻️ Catalytic Converter</span>
+      <span class="tl-item">⚗️ O2 Sensors</span><span class="tl-item">🌀 Vacuum Integrity</span>
+      <span class="tl-item">💨 MAF Sensor</span><span class="tl-item">🌡️ Thermostat</span>
+      <span class="tl-item">⚡ Ignition</span><span class="tl-item">🔋 Charging</span>
+      <span class="tl-item">⛽ Fuel Economy</span><span class="tl-item">📊 Performance</span>
+    </div>
+    <div id="det-row"><span id="det-txt">🔍 Looking for OBD2 adapter...</span></div>
+    <div style="margin-bottom:10px">
+      <div style="font-size:.68rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px">Test duration per check</div>
+      <div class="duration-row">
+        <div class="dur-opt" onclick="setDur(20)" id="dur-20"><div class="d-val">20s</div><div class="d-label">Quick</div></div>
+        <div class="dur-opt sel" onclick="setDur(35)" id="dur-35"><div class="d-val">35s</div><div class="d-label">Standard</div></div>
+        <div class="dur-opt" onclick="setDur(60)" id="dur-60"><div class="d-val">60s</div><div class="d-label">Thorough</div></div>
+      </div>
+    </div>
+    <div class="field"><label>Bluetooth Address</label><input id="inp-addr" placeholder="00:1D:A5:68:98:8A" autocomplete="off"></div>
+    <div class="field"><label>Mode</label>
+      <select id="inp-mode"><option value="spp">Classic BT / SPP</option><option value="ble">BLE</option></select>
+    </div>
+    <button id="go-btn" onclick="doConnect()">▶ Start Full Sweep</button>
+    <div id="ov-err"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ─── Config ────────────────────────────────────────────────────────────────
+const ALL_PIDS = ['010C','010D','0106','0107','0110','0133','010E','0105','015C',
+  '010F','0111','0114','0115','0118','0119','0142','0104',
+  '0124','0134','0113'];
+// 010B (MAP) not supported on this vehicle — replaced with 0133 (Barometric Pressure)
+
+const TESTS = [
+  {
+    id:'exhaust',   icon:'💨', name:'Pre-Cat Exhaust Leak',    color:'#ef4444',
+    duration:35,    pids:['010C','0106','0107','0110','0114','0115','0104'],
+    chartPids:['0106','0107','0114'],
+    desc:'Monitoring STFT/LTFT and upstream O2 voltage swing for exhaust leak signature.',
+    score(h){
+      const avgStft=avg(h['0106']),avgLtft=avg(h['0107']),avgO2=avg(h['0114']);
+      if(avgLtft==null)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      let penalty=0;
+      if(avgLtft>8)penalty+=30;else if(avgLtft>4)penalty+=15;
+      if(avgStft>10)penalty+=25;else if(avgStft>5)penalty+=10;
+      if(h['0114'].length>8){const sw=Math.max(...h['0114'])-Math.min(...h['0114']);
+        if(sw<0.15&&avgO2<0.35)penalty+=30;else if(sw<0.25)penalty+=10;}
+      if(avgStft+avgLtft>15)penalty+=15;
+      penalty=Math.min(100,penalty);
+      const s=Math.max(0,100-penalty);
+      const v=s<40?'FAIL — Exhaust leak signature detected (LTFT '+avgLtft.toFixed(1)+'%)':
+               s<65?'CAUTION — Elevated fuel trims, possible leak':
+               s<80?'MARGINAL — Trims slightly positive, monitor':
+               'PASS — Fuel trims normal';
+      return{score:s,verdict:v,color:s<40?'#ef4444':s<65?'#f5a623':s<80?'#fbbf24':'#34d399'};
+    }
+  },
+  {
+    id:'catalyst',  icon:'♻️', name:'Catalytic Converter',      color:'#f5a623',
+    duration:35,    pids:['010C','0114','0115','0124','0134','0105','0106'],
+    chartPids:['0114','0115'],
+    desc:'Comparing upstream vs downstream O2 switching to assess catalyst efficiency. Supports both narrowband (0114) and wideband (0124) upstream sensors.',
+    score(h){
+      const down = h['0115'] || [];
+
+      // --- Upstream: prefer narrowband 0114, fall back to wideband 0124 ---
+      const upNarrow = (h['0114'] || []).filter(v => v != null);
+      const upWide   = (h['0124'] || []).filter(v => v != null); // wideband lambda (0-2 range)
+      const usingWideband = upNarrow.length < 4 && upWide.length >= 4;
+
+      if (!usingWideband && upNarrow.length < 10 && down.length < 10)
+        return {score:50, verdict:'Insufficient data — upstream O2 not responding', color:'#f5a623'};
+
+      if (down.length < 6)
+        return {score:50, verdict:'Insufficient downstream O2 data', color:'#f5a623'};
+
+      let s, v;
+      if (usingWideband) {
+        // Wideband upstream: lambda should cycle ±0.01-0.05 around 1.0 in closed loop
+        // Downstream: should be stable (low swing) if catalyst is working
+        const swD = Math.max(...down) - Math.min(...down);
+        const avgD = avg(down);
+        const swW = Math.max(...upWide) - Math.min(...upWide);
+        // Good catalyst: downstream barely moves even though upstream modulates
+        // swD < 0.15V with stable avgD = good; swD > 0.5V mimicking upstream = failing
+        if (swD < 0.1) s = 90;
+        else if (swD < 0.2) s = 75;
+        else if (swD < 0.4) s = 55;
+        else s = 25;
+        v = s < 40 ? `FAIL — Downstream O2 cycling (swing ${swD.toFixed(2)}V) — catalyst may be failing` :
+            s < 65 ? `CAUTION — Downstream activity elevated (${swD.toFixed(2)}V swing)` :
+            s < 80 ? `MARGINAL — Monitor downstream O2 stability` :
+            `PASS — Catalyst OK (downstream stable ${swD.toFixed(2)}V swing, wideband upstream ${avg(upWide).toFixed(3)}λ)`;
+      } else {
+        // Both narrowband: classic upstream/downstream swing ratio
+        const swU = Math.max(...upNarrow) - Math.min(...upNarrow);
+        const swD = Math.max(...down)     - Math.min(...down);
+        const ratio = swD / (swU || 0.001);
+        s = ratio <= 0.15 ? 100 : ratio <= 0.3 ? 80 : ratio <= 0.5 ? 65 : ratio <= 0.7 ? 45 : 20;
+        v = s < 40 ? 'FAIL — Catalyst failing, downstream mimicking upstream' :
+            s < 65 ? 'CAUTION — Reduced catalyst efficiency' :
+            s < 80 ? 'MARGINAL — Catalyst aging, monitor' :
+            `PASS — Catalyst functioning (swing ratio ${ratio.toFixed(2)})`;
+      }
+      return {score:s, verdict:v, color: s<40?'#ef4444': s<65?'#f5a623': s<80?'#fbbf24':'#34d399'};
+    }
+  },
+  {
+    id:'o2sensor',  icon:'⚗️', name:'O2 Sensor Response',       color:'#a78bfa',
+    duration:30,    pids:['010C','0114','0115','0124','0134','0106'],
+    chartPids:['0114','0124'],
+    desc:'Testing O2 sensor response. Detects narrowband (0-1V) or wideband (lambda) upstream sensors automatically.',
+    score(h){
+      const narrow = (h['0114'] || []).filter(v => v != null);
+      const wide   = (h['0124'] || []).filter(v => v != null);
+      const down   = (h['0115'] || []).filter(v => v != null);
+
+      // --- Narrowband mode: classic voltage swing test ---
+      if (narrow.length >= 8) {
+        const sw = Math.max(...narrow) - Math.min(...narrow);
+        const avgU = avg(narrow);
+        let s = sw < 0.1 ? 20 : sw < 0.3 ? 50 : sw < 0.5 ? 70 : sw < 0.7 ? 85 : 100;
+        if (avgU < 0.15 || avgU > 0.85) s = Math.min(s, 40);
+        const v = s < 40 ? 'FAIL — O2 sensor stuck, not cycling properly' :
+                  s < 65 ? 'CAUTION — Lazy sensor, slow response' :
+                  s < 80 ? 'MARGINAL — Slight bias, monitor' :
+                  `PASS — O2 cycling normally (swing ${sw.toFixed(2)}V)`;
+        return {score:s, verdict:v, color: s<40?'#ef4444': s<65?'#f5a623': s<80?'#fbbf24':'#34d399'};
+      }
+
+      // --- Wideband mode: lambda modulation test ---
+      if (wide.length >= 8) {
+        const swW = Math.max(...wide) - Math.min(...wide);
+        const avgW = avg(wide);
+        // Good wideband: cycles ±0.02-0.08λ around stoich in CL; stuck = flat at exactly 1.0
+        // Bias >1.05 = lean command, <0.95 = rich command (could be trim correction)
+        let s = 75; // default ok baseline
+        if (swW < 0.005) s = 25; // completely flat = stuck
+        else if (swW < 0.015) s = 50; // barely moving
+        else if (swW >= 0.015) s = 85; // normal modulation
+        if (avgW < 0.95 || avgW > 1.05) s = Math.min(s, 60); // significant bias
+        if (avgW < 0.90 || avgW > 1.10) s = Math.min(s, 35); // severe bias
+        const v = s < 40 ? `FAIL — Wideband O2 stuck or severely biased (${avgW.toFixed(3)}λ, swing ${swW.toFixed(4)}λ)` :
+                  s < 65 ? `CAUTION — Wideband modulation low (swing ${swW.toFixed(4)}λ)` :
+                  s < 80 ? `MARGINAL — Monitor wideband response (avg ${avgW.toFixed(3)}λ)` :
+                  `PASS — Wideband O2 responding normally (avg ${avgW.toFixed(3)}λ, swing ${swW.toFixed(4)}λ)`;
+        return {score:s, verdict:v, color: s<40?'#ef4444': s<65?'#f5a623': s<80?'#fbbf24':'#34d399'};
+      }
+
+      return {score:50, verdict:'Insufficient O2 data — check sensor connections', color:'#f5a623'};
+    }
+  },
+  {
+    id:'vacuum',    icon:'🌀', name:'Vacuum / Intake Leak',      color:'#34d399',
+    duration:30,    pids:['010C','0106','0107','0110','0133','0111'],
+    chartPids:['0106','0107','0110'],
+    desc:'Checking MAF airflow vs fuel trims for unmetered air signature. MAP not supported on this vehicle — using MAF+STFT/LTFT correlation.',
+    score(h){
+      const stft=avg(h['0106']),ltft=avg(h['0107']),maf=avg(h['0110']);
+      if(stft==null)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      // Without MAP we rely on trim + MAF deviation method
+      // Expected MAF at idle (~700 rpm) ≈ 1.5-3 g/s; at cruise ≈ rpm/400
+      const rpm=avg(h['010C'])||800;
+      const expectedMaf=rpm/400;
+      let s=100;
+      if(stft>10&&ltft>8)s-=45;
+      else if(stft>10)s-=25;
+      else if(stft>6)s-=12;
+      if(ltft>10)s-=25;
+      else if(ltft>6)s-=12;
+      if(maf!=null&&maf<expectedMaf*0.6)s-=10; // unusually low MAF for RPM can indicate leak
+      s=Math.max(0,s);
+      const v=s<40?'FAIL — Vacuum leak indicated (STFT '+stft.toFixed(1)+'%, LTFT '+ltft.toFixed(1)+'%)':
+               s<65?'CAUTION — Elevated fuel trims, check intake hoses':
+               'PASS — Fuel trims normal, no vacuum leak signature';
+      return{score:s,verdict:v,color:s<40?'#ef4444':s<65?'#f5a623':'#34d399'};
+    }
+  },
+  {
+    id:'maf',       icon:'💨', name:'MAF Sensor Health',         color:'#06b6d4',
+    duration:30,    pids:['010C','0110','0104','010B','0106'],
+    chartPids:['0110','010C'],
+    desc:'Comparing measured MAF airflow to expected values at current RPM and load.',
+    score(h){
+      const maf=avg(h['0110']),rpm=avg(h['010C']),stft=avg(h['0106']);
+      if(maf==null||rpm==null)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      const expectedMaf=rpm/400;
+      const deviation=Math.abs(maf-expectedMaf)/expectedMaf*100;
+      let s=100;
+      if(deviation>40)s=20;else if(deviation>25)s=50;else if(deviation>15)s=70;else if(deviation>8)s=85;
+      if(stft!=null&&Math.abs(stft)>8)s=Math.min(s,60);
+      const v=s<40?'FAIL — MAF reading significantly off ('+deviation.toFixed(0)+'% deviation)':
+               s<65?'CAUTION — MAF reading low, consider cleaning':
+               s<80?'MARGINAL — Slight deviation, monitor':
+               'PASS — MAF airflow in expected range';
+      return{score:s,verdict:v,color:s<40?'#ef4444':s<65?'#f5a623':s<80?'#fbbf24':'#34d399'};
+    }
+  },
+  {
+    id:'thermostat',icon:'🌡️', name:'Thermostat & Cooling',      color:'#f97316',
+    duration:40,    pids:['010C','0105','015C','010F','010D'],
+    chartPids:['0105','010F'],
+    desc:'Monitoring coolant temperature stability and operating range.',
+    score(h){
+      const cool=h['0105'];if(cool.length<5)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      const maxC=Math.max(...cool),minC=Math.min(...cool),avgC=avg(cool);
+      let s=100;
+      if(avgC<70)s=30;else if(avgC<80)s=60;else if(avgC>115)s=20;else if(avgC>108)s=50;
+      const spread=maxC-minC;if(spread>20&&avgC<85)s=Math.min(s,45);
+      const v=s<40?avgC<75?'FAIL — Thermostat stuck open (avg '+avgC.toFixed(0)+'°C)':
+               'FAIL — Overheating detected (max '+maxC.toFixed(0)+'°C)':
+               s<65?'CAUTION — Temperature slightly out of normal range':
+               'PASS — Coolant temperature stable (avg '+avgC.toFixed(0)+'°C)';
+      return{score:s,verdict:v,color:s<40?'#ef4444':s<65?'#f5a623':'#34d399'};
+    }
+  },
+  {
+    id:'ignition',  icon:'⚡', name:'Ignition & Timing',          color:'#fbbf24',
+    duration:30,    pids:['010C','010E','0104','0105','010F'],
+    chartPids:['010E','010C'],
+    desc:'Checking timing advance curve and watching for knock retard events.',
+    score(h){
+      const timing=h['010E'],rpm=avg(h['010C']),load=avg(h['0104']);
+      if(timing.length<5)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      const avgT=avg(timing),minT=Math.min(...timing);
+      let s=100;
+      if(avgT<5&&rpm>700)s-=30;
+      if(minT<0)s-=40;else if(minT<5)s-=20;
+      const spread=Math.max(...timing)-minT;
+      if(spread>20)s-=15;
+      s=Math.max(0,s);
+      const v=s<40?'FAIL — Severe timing retard detected (min '+minT.toFixed(1)+'° — possible knock)':
+               s<65?'CAUTION — Timing retard events present, check fuel grade':
+               s<80?'MARGINAL — Slight retard, monitor under load':
+               'PASS — Timing advance normal (avg '+avgT.toFixed(1)+'°)';
+      return{score:s,verdict:v,color:s<40?'#ef4444':s<65?'#f5a623':s<80?'#fbbf24':'#34d399'};
+    }
+  },
+  {
+    id:'charging',  icon:'🔋', name:'Battery & Charging',         color:'#3b82f6',
+    duration:25,    pids:['0142','010C','0104'],
+    chartPids:['0142'],
+    desc:'Testing alternator regulation and battery voltage stability.',
+    score(h){
+      const v=h['0142'];if(v.length<5)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      const avgV=avg(v),minV=Math.min(...v),maxV=Math.max(...v);
+      let s=100;
+      if(avgV<12.5)s=10;else if(avgV<13.5)s=50;else if(avgV>15.2)s=30;
+      const ripple=maxV-minV;if(ripple>0.8)s=Math.min(s,50);
+      const v2=s<40?avgV<12.5?'FAIL — Charging system failure ('+avgV.toFixed(2)+'V)':
+               'FAIL — Overcharging detected ('+maxV.toFixed(2)+'V)':
+               s<65?'CAUTION — Voltage slightly low, check alternator':
+               s<80?'MARGINAL — Acceptable but monitor':
+               'PASS — Charging system nominal ('+avgV.toFixed(2)+'V avg)';
+      return{score:s,verdict:v2,color:s<40?'#ef4444':s<65?'#f5a623':s<80?'#fbbf24':'#34d399'};
+    }
+  },
+  {
+    id:'economy',   icon:'⛽', name:'Fuel Economy',               color:'#34d399',
+    duration:30,    pids:['010C','010D','0110','0104'],
+    chartPids:['0110','010D'],
+    desc:'Calculating real-time fuel economy from MAF airflow using stoichiometric method.',
+    score(h){
+      const maf=h['0110'],spd=h['010D'];
+      if(maf.length<5)return{score:70,verdict:'Baseline data collected',color:'#34d399'};
+      const avgMaf=avg(maf),avgSpd=avg(spd);
+      const fuelRateGps=avgMaf/14.7;const fuelRateGs=fuelRateGps*0.74;
+      const lPer100 = avgSpd>5?(fuelRateGs/avgSpd*100*3.6/0.74).toFixed(1):'--';
+      const v=`Engine consuming ${fuelRateGs.toFixed(2)} g/s fuel. ${avgSpd>5?lPer100+' L/100km':'Speed too low to calculate trip economy'}`;
+      return{score:80,verdict:v,color:'#34d399',extra:{lPer100,fuelRateGs:fuelRateGs.toFixed(3)}};
+    }
+  },
+  {
+    id:'performance',icon:'🏁',name:'Performance Check',          color:'#f472b6',
+    duration:25,    pids:['010C','010D','0111','0104','010E'],
+    chartPids:['010C','0104'],
+    desc:'Analyzing engine load, timing, and RPM response for performance baseline.',
+    score(h){
+      const rpm=h['010C'],load=h['0104'],timing=h['010E'];
+      if(rpm.length<5)return{score:50,verdict:'Insufficient data',color:'#f5a623'};
+      const maxRpm=Math.max(...rpm),avgLoad=avg(load),avgTiming=avg(timing);
+      let s=75;
+      if(avgLoad!=null&&avgLoad>15)s+=5;
+      if(avgTiming!=null&&avgTiming>10)s+=10;
+      if(maxRpm>1500)s+=5;
+      s=Math.min(100,s);
+      const v=`Max RPM: ${maxRpm.toFixed(0)}, Avg load: ${avgLoad?.toFixed(1)||'--'}%, Avg timing: ${avgTiming?.toFixed(1)||'--'}° — performance baseline recorded`;
+      return{score:s,verdict:v,color:'#34d399'};
+    }
+  }
+];
+
+// ─── State ─────────────────────────────────────────────────────────────────
+let sessionId='default', socket=null, streaming=false;
+let currentTestIdx=-1, sweepRunning=false, sweepDone=false;
+let testDuration=35;
+let testStartTime=0, testTimer=null, timerInterval=null;
+const history={};
+const results={};
+const chartBufs={};
+let allPids=[], currentChartPids=[];
+ALL_PIDS.forEach(p=>{history[p]=[];chartBufs[p]=[]});
+
+// ─── Duration selector ─────────────────────────────────────────────────────
+function setDur(d){
+  testDuration=d;
+  ['20','35','60'].forEach(v=>{
+    const el=document.getElementById('dur-'+v);
+    if(el)el.classList.toggle('sel',v==d);
+  });
+}
+
+// ─── Boot ───────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded',async()=>{
+  buildResultsList();
+  try{
+    const r=await fetch('/api/obd2/autodetect');const d=await r.json();
+    if(d.active_sessions?.length){
+      const s=d.active_sessions[0];sessionId=s.session_id;
+      document.getElementById('det-txt').textContent='♻️ Active session found — ready to sweep';
+    } else {
+      const b=d.obd2_candidates?.[0];
+      if(b){document.getElementById('inp-addr').value=b.address;
+        document.getElementById('det-txt').textContent='✅ Found: '+(b.name||b.address);}
+      else document.getElementById('det-txt').textContent='No adapter found — enter address.';
+    }
+  }catch(e){document.getElementById('det-txt').textContent='Autodetect error: '+e.message;}
+});
+
+// ─── Build pending list ─────────────────────────────────────────────────────
+function buildResultsList(){
+  const list=document.getElementById('results-list');
+  list.innerHTML='';
+  TESTS.forEach((t,i)=>{
+    const row=document.createElement('div');
+    row.className='result-row pending';row.id='rr-'+t.id;
+    row.innerHTML=`
+      <div class="rr-icon">${t.icon}</div>
+      <div class="rr-body">
+        <div class="rr-name">${t.name}</div>
+        <div class="rr-sub" id="rr-sub-${t.id}">Pending — test ${i+1} of ${TESTS.length}</div>
+        <div class="rr-bar"><div class="rr-bar-fill" id="rr-fill-${t.id}" style="width:0%;background:${t.color}"></div></div>
+      </div>
+      <div class="rr-score" id="rr-score-${t.id}" style="color:var(--text2)">—</div>`;
+    list.appendChild(row);
+  });
+}
+
+// ─── Connect ────────────────────────────────────────────────────────────────
+async function doConnect(){
+  const btn=document.getElementById('go-btn');
+  btn.disabled=true;btn.textContent='Connecting…';
+
+  // If autodetect already found an active session, skip session creation entirely
+  try{
+    const check=await fetch('/api/obd2/autodetect');
+    const chk=await check.json();
+    if(chk.active_sessions?.length){
+      const s=chk.active_sessions[0];
+      sessionId=s.session_id;
+      onConnected({protocol:s.protocol,resumed:true});
+      return;
+    }
+  }catch(e){}
+
+  // Otherwise create a new session using the entered address
+  const addr=document.getElementById('inp-addr').value.trim();
+  const mode=document.getElementById('inp-mode').value;
+  if(!addr){
+    document.getElementById('ov-err').textContent='❌ Enter a Bluetooth address or ensure adapter is connected.';
+    btn.disabled=false;btn.textContent='▶ Start Full Sweep';
+    return;
+  }
+  try{
+    const r=await fetch('/api/obd2/session/create',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({address:addr,mode,session_id:'default',port:1})});
+    const d=await r.json();
+    if(!d.ok)throw new Error(d.error||'Connect failed');
+    sessionId='default';
+    onConnected({protocol:d.protocol});
+  }catch(e){
+    document.getElementById('ov-err').textContent='❌ '+e.message;
+    btn.disabled=false;btn.textContent='▶ Start Full Sweep';
+  }
+}
+
+function onConnected(info){
+  document.getElementById('overlay').style.display='none';
+  const cb=document.getElementById('conn-badge');cb.textContent='● Connected';cb.className='live';
+  initSocket(); // sweep starts inside socket 'connect' event
+}
+
+// ─── Socket ─────────────────────────────────────────────────────────────────
+function initSocket(){
+  if(socket){try{socket.disconnect();}catch(e){}}
+  socket=io({reconnection:true,reconnectionDelay:1000,reconnectionAttempts:20});
+  socket.on('connect',()=>{
+    console.log('[Sweep] Socket connected');
+    if(!sweepRunning&&!sweepDone) startSweep();
+  });
+  socket.on('disconnect',reason=>{
+    console.warn('[Sweep] Socket disconnected:',reason);
+  });
+  socket.on('obd2_data',msg=>{
+    if(msg.session_id!==sessionId)return;
+    onData(msg.data);
+  });
+}
+
+// ─── Socket is now defined inside initSocket() above ──────────────────────
+
+// ─── Start stream with all PIDs ──────────────────────────────────────────────
+async function startStream(){
+  if(streaming)return;
+  const r=await fetch('/api/obd2/stream/start',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({session_id:sessionId,pids:ALL_PIDS,interval:0.8})});
+  const d=await r.json();
+  if(d.ok)streaming=true;
+}
+
+// ─── Sweep orchestrator ─────────────────────────────────────────────────────
+async function startSweep(){
+  await startStream();
+  sweepRunning=true;
+  setPhase('Running');
+  runNextTest();
+}
+
+function runNextTest(){
+  currentTestIdx++;
+  if(currentTestIdx>=TESTS.length){
+    completeSweep();return;
+  }
+  const t=TESTS[currentTestIdx];
+  const dur=testDuration||t.duration;
+
+  // Reset this test's history
+  t.pids.forEach(p=>{history[p]=[];chartBufs[p]=[];});
+  currentChartPids=t.chartPids||t.pids.slice(0,2);
+  document.getElementById('chart-label').textContent=t.name;
+
+  // Update progress
+  const progress=currentTestIdx/TESTS.length*100;
+  document.getElementById('master-bar').style.width=progress+'%';
+  document.getElementById('current-test-label').textContent=t.icon+' '+t.name;
+  document.getElementById('cur-analysis-title').textContent=t.icon+' '+t.name;
+  document.getElementById('cur-analysis-text').textContent=t.desc;
+
+  // Mark row running
+  const row=document.getElementById('rr-'+t.id);
+  if(row){row.className='result-row running';
+    row.innerHTML=`<div class="rr-icon">${t.icon}</div>
+    <div class="rr-body"><div class="rr-name">${t.name}</div>
+    <div class="rr-sub" id="rr-sub-${t.id}">Collecting data... ${dur}s</div>
+    <div class="rr-bar"><div class="rr-bar-fill" id="rr-fill-${t.id}" style="width:0%;background:${t.color};transition:width ${dur}s linear"></div></div>
+    </div><div class="rr-spinner"></div>`;}
+
+  // Animate bar
+  setTimeout(()=>{const f=document.getElementById('rr-fill-'+t.id);if(f)f.style.width='100%';},50);
+
+  testStartTime=Date.now();
+  let elapsed=0;
+  clearInterval(timerInterval);
+  timerInterval=setInterval(()=>{
+    elapsed=Math.floor((Date.now()-testStartTime)/1000);
+    document.getElementById('test-timer').textContent=elapsed+'s / '+dur+'s';
+  },500);
+
+  testTimer=setTimeout(()=>{
+    clearInterval(timerInterval);
+    finalizeTest(t);
+    setTimeout(runNextTest,800);
+  },dur*1000);
+}
+
+function finalizeTest(t){
+  const res=t.score(history);
+  results[t.id]=res;
+
+  const row=document.getElementById('rr-'+t.id);
+  const scoreColor=res.color||'#34d399';
+  if(row){
+    row.className='result-row';
+    row.style.borderColor=scoreColor;
+    row.innerHTML=`
+      <div class="rr-icon">${t.icon}</div>
+      <div class="rr-body">
+        <div class="rr-name">${t.name}</div>
+        <div class="rr-sub" style="color:${scoreColor}">${res.verdict}</div>
+        <div class="rr-bar"><div class="rr-bar-fill" id="rr-fill-${t.id}" style="width:${res.score}%;background:${scoreColor}"></div></div>
+      </div>
+      <div class="rr-score" style="color:${scoreColor}">${res.score}</div>`;
+  }
+}
+
+function completeSweep(){
+  sweepDone=true;sweepRunning=false;
+  clearInterval(timerInterval);
+  document.getElementById('master-bar').style.width='100%';
+  document.getElementById('current-test-label').textContent='✅ Sweep Complete';
+  document.getElementById('test-timer').textContent='';
+  setPhase('Complete');
+  showReport();
+  // ── Save sweep to diagnostic_reports (timestamped, with notes field) ──────
+  const scores=Object.values(results).map(r=>r.score);
+  const overall=Math.round(scores.reduce((a,b)=>a+b,0)/scores.length);
+  const grade=overall>=90?'A':overall>=80?'B':overall>=65?'C':overall>=50?'D':'F';
+  fetch('/api/db/reports',{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      session_id: sessionId,
+      type: 'sweep',
+      title: `Full Sweep — Score ${overall}/100 (${grade})`,
+      score: overall,
+      data: results,
+    })
+  }).then(r=>r.json()).then(d=>{
+    if(d.ok && d.report_id) window._lastSweepReportId = d.report_id;
+  }).catch(()=>{});
+  // ── Also update scan_sessions sweep_score for legacy vehicle history ───────
+  fetch('/api/db/sessions/by_obd2/'+sessionId+'/sweep_score',{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({score:overall, data:JSON.stringify(results)})
+  }).catch(()=>{});
+}
+
+// ─── Final report ────────────────────────────────────────────────────────────
+function showReport(){
+  const scores=Object.values(results).map(r=>r.score);
+  const overall=Math.round(scores.reduce((a,b)=>a+b,0)/scores.length);
+  const grade=overall>=90?'A — Excellent':overall>=80?'B — Good':overall>=65?'C — Fair':overall>=50?'D — Needs Attention':'F — Critical Issues';
+  const gradeColor=overall>=80?'#34d399':overall>=65?'#fbbf24':overall>=50?'#f5a623':'#ef4444';
+
+  const failTests=TESTS.filter(t=>results[t.id]&&results[t.id].score<50);
+  const warnTests=TESTS.filter(t=>results[t.id]&&results[t.id].score>=50&&results[t.id].score<70);
+
+  const gridCells=TESTS.slice(0,5).map(t=>{
+    const r=results[t.id];if(!r)return'';
+    return`<div class="rg-cell">
+      <div class="rg-icon">${t.icon}</div>
+      <div class="rg-name">${t.name.split(' ')[0]}</div>
+      <div class="rg-score" style="color:${r.color}">${r.score}</div>
+      <div class="rg-status" style="color:${r.color}">${r.score>=80?'PASS':r.score>=50?'WARN':'FAIL'}</div>
+    </div>`;
+  }).join('');
+  const gridCells2=TESTS.slice(5).map(t=>{
+    const r=results[t.id];if(!r)return'';
+    return`<div class="rg-cell">
+      <div class="rg-icon">${t.icon}</div>
+      <div class="rg-name">${t.name.split(' ')[0]}</div>
+      <div class="rg-score" style="color:${r.color}">${r.score}</div>
+      <div class="rg-status" style="color:${r.color}">${r.score>=80?'PASS':r.score>=50?'WARN':'FAIL'}</div>
+    </div>`;
+  }).join('');
+
+  const findings=[
+    ...failTests.map(t=>`<div class="finding"><div class="finding-dot" style="background:#ef4444"></div><div><strong style="color:#ef4444">FAIL — ${t.name}:</strong> ${results[t.id]?.verdict}</div></div>`),
+    ...warnTests.map(t=>`<div class="finding"><div class="finding-dot" style="background:#f5a623"></div><div><strong style="color:#f5a623">CAUTION — ${t.name}:</strong> ${results[t.id]?.verdict}</div></div>`),
+    ...(failTests.length===0&&warnTests.length===0?['<div class="finding"><div class="finding-dot" style="background:#34d399"></div><div style="color:#34d399">All systems within normal parameters — vehicle is in good health.</div></div>']:[])
+  ].join('');
+
+  const rpt=document.getElementById('report');
+  rpt.style.display='block';
+  rpt.innerHTML=`<div id="report-card">
+    <div id="report-top">
+      <div id="report-overall" style="color:${gradeColor}">${overall}</div>
+      <div id="report-grade" style="color:${gradeColor}">${grade}</div>
+      <div id="report-date">${new Date().toLocaleString()} — ${TESTS.length} tests completed</div>
+    </div>
+    <div id="report-grid">${gridCells}</div>
+    <div id="report-grid" style="border-top:1px solid var(--border)">${gridCells2}</div>
+    <div id="report-findings">
+      <h3>Key Findings</h3>${findings}
+    </div>
+    <div id="report-actions">
+      <button class="ra-btn ra-primary" onclick="exportReport()">📄 Export PDF Report</button>
+      <button class="ra-btn ra-secondary" onclick="location.reload()">🔁 Run Again</button>
+      <button class="ra-btn ra-secondary" onclick="location.href='/diagnostics'">🔬 Individual Tests</button>
+    </div>
+  </div>`;
+}
+
+function exportReport(){
+  const scores=Object.values(results).map(r=>r.score);
+  const overall=Math.round(scores.reduce((a,b)=>a+b,0)/scores.length);
+  let txt='BLUETUNTH DIAGNOSTIC SWEEP REPORT\n';
+  txt+='Generated: '+new Date().toLocaleString()+'\n';
+  txt+='Overall Score: '+overall+'/100\n\n';
+  TESTS.forEach(t=>{
+    const r=results[t.id];if(!r)return;
+    txt+=t.icon+' '+t.name+': '+r.score+'/100\n  '+r.verdict+'\n\n';
+  });
+  const a=document.createElement('a');
+  a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(txt);
+  a.download='bluetunth_sweep_'+new Date().toISOString().slice(0,10)+'.txt';
+  a.click();
+}
+
+// ─── Data handler ─────────────────────────────────────────────────────────────
+function onData(data){
+  const g=pid=>{const r=data[pid];return(r&&r.value!=null&&!r.error)?r.value:null;};
+
+  // Update live cells
+  const map={rpm:'010C',spd:'010D',cool:'0105',stft:'0106',ltft:'0107',
+    maf:'0110',baro:'0133',timing:'010E',o2u:'0114',o2d:'0115',
+    load:'0104',volts:'0142',iat:'010F',tps:'0111'};
+  Object.entries(map).forEach(([id,pid])=>{
+    const v=g(pid);const el=document.getElementById('lv-'+id);
+    if(el&&v!=null)el.textContent=v.toFixed(pid==='010C'||pid==='010D'?0:pid==='0114'||pid==='0115'?3:1);
+  });
+
+  // Colorize
+  colorCell('stft',g('0106'),v=>Math.abs(v)>10?'bad':Math.abs(v)>5?'warn':'good');
+  colorCell('ltft',g('0107'),v=>Math.abs(v)>10?'bad':Math.abs(v)>5?'warn':'good');
+  colorCell('cool',g('0105'),v=>v>110?'bad':v<70?'warn':'good');
+  colorCell('volts',g('0142'),v=>v<12.5?'bad':v<13.4?'warn':'good');
+  colorCell('timing',g('010E'),v=>v<0?'bad':v<5?'warn':'good');
+
+  // Push to history
+  ALL_PIDS.forEach(pid=>{
+    const v=g(pid);if(v!=null){
+      history[pid].push(v);if(history[pid].length>300)history[pid].shift();
+      chartBufs[pid].push(v);if(chartBufs[pid].length>120)chartBufs[pid].shift();
+    }
+  });
+
+  // If wideband (0124) has data but narrowband (0114) doesn't, mirror it into chart slot
+  if(chartBufs['0124']&&chartBufs['0124'].length>0&&(!chartBufs['0114']||chartBufs['0114'].length===0)){
+    // Scale lambda (0.9-1.1) to pseudo-voltage (0-1V) for chart display
+    const wb=g('0124');
+    if(wb!=null){const pseudo=Math.max(0,Math.min(1,(wb-0.9)/0.2));
+      chartBufs['0114'].push(pseudo);if(chartBufs['0114'].length>120)chartBufs['0114'].shift();}
+  }
+
+  drawChart();
+}
+
+function colorCell(id,val,fn){
+  if(val==null)return;
+  const el=document.getElementById('lc-'+id);
+  if(el)el.className='lc '+fn(val);
+}
+
+// ─── Chart ────────────────────────────────────────────────────────────────────
+const CHART_COLORS={'010C':'rgba(0,212,255,.7)','010D':'rgba(59,130,246,.9)',
+  '0106':'rgba(239,68,68,.9)','0107':'rgba(249,115,22,.9)','0110':'rgba(52,211,153,.9)',
+  '010B':'rgba(6,182,212,.7)','010E':'rgba(251,191,36,.9)','0105':'rgba(249,115,22,.7)',
+  '0114':'rgba(167,139,250,.9)','0115':'rgba(249,115,22,.8)','0142':'rgba(59,130,246,.9)',
+  '0104':'rgba(167,139,250,.6)','0111':'rgba(244,114,182,.7)'};
+
+function drawChart(){
+  const cv=document.getElementById('sweep-canvas');
+  const W=cv.offsetWidth,H=110;
+  if(cv.width!==W){cv.width=W;cv.height=H;}
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#020609';ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(30,58,95,.35)';ctx.lineWidth=1;
+  for(let i=1;i<4;i++){ctx.beginPath();ctx.moveTo(0,i*H/4);ctx.lineTo(W,i*H/4);ctx.stroke();}
+  currentChartPids.forEach(pid=>{
+    const buf=chartBufs[pid];if(!buf||buf.length<2)return;
+    const mn=Math.min(...buf),mx=Math.max(...buf),rng=mx-mn||1;
+    ctx.strokeStyle=CHART_COLORS[pid]||'rgba(255,255,255,.5)';ctx.lineWidth=1.8;ctx.beginPath();
+    const step=W/Math.max(buf.length-1,1);
+    buf.forEach((v,i)=>{const x=i*step,y=H-((v-mn)/rng)*H*.88-H*.06;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+    ctx.stroke();
+  });
+}
+
+// ─── Utils ────────────────────────────────────────────────────────────────────
+function avg(arr){const a=arr.filter(v=>v!=null);return a.length?a.reduce((x,y)=>x+y,0)/a.length:null;}
+function setPhase(p){
+  const el=document.getElementById('sweep-phase');el.textContent=p;
+  el.style.color=p==='Running'?'var(--cyan)':p==='Complete'?'var(--green)':'var(--text2)';
+  el.style.borderColor=p==='Running'?'var(--cyan)':p==='Complete'?'var(--green)':'var(--border)';
+}
+</script>
+</body>
+</html>

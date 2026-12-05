@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>BlueTunth — 2AZ-FE Rich Fuel Trim / Electrical Fault Diagnosis</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;--border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;--accent:#a78bfa;
+  --yellow:#fcd34d;--blue:#60a5fa;}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif}
+#app{display:flex;flex-direction:column;height:100vh}
+/* ── Topbar ── */
+#topbar{display:flex;align-items:center;gap:12px;height:62px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+.tlogo{font-size:1rem;font-weight:800;color:var(--accent);display:flex;align-items:center;gap:10px}
+.tlogo-img{height:46px;width:46px;object-fit:contain;filter:drop-shadow(0 0 12px rgba(0,212,255,.4))}
+.spacer{flex:1}
+#nav-links{display:flex;gap:2px;font-size:.76rem}
+#nav-links a{color:var(--text2);text-decoration:none;padding:3px 7px;border-radius:5px;border:1px solid var(--border);white-space:nowrap}
+#nav-links a:hover{color:var(--accent);border-color:var(--accent)}
+#conn-status{font-size:.75rem;padding:2px 9px;border-radius:20px;border:1px solid}
+.connected{color:var(--green)!important;border-color:var(--green)!important}
+.disconnected{color:var(--red)!important;border-color:var(--red)!important}
+/* ── Layout ── */
+#content{flex:1;display:grid;grid-template-columns:1fr 340px;overflow:hidden}
+#main-panel{padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+#side-panel{background:var(--bg2);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+#side-title{padding:10px 14px;border-bottom:1px solid var(--border);font-size:.78rem;font-weight:600;color:var(--accent);flex-shrink:0;letter-spacing:.3px}
+/* ── Section headers ── */
+.sec-hdr{display:flex;align-items:center;gap:8px;font-size:.72rem;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin-bottom:4px}
+.sec-hdr::after{content:'';flex:1;height:1px;background:var(--border)}
+/* ── Score area ── */
+#score-row{display:grid;grid-template-columns:200px 1fr;gap:8px}
+#score-box{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;align-items:center}
+#score-ring-wrap{position:relative;width:120px;height:120px}
+#score-ring{transform:rotate(-90deg)}
+#score-inner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#score-num{font-size:2.4rem;font-weight:900;font-family:monospace;color:var(--text)}
+#score-lbl{font-size:.6rem;text-transform:uppercase;color:var(--text2);letter-spacing:.4px}
+#score-verdict{font-size:.72rem;color:var(--text3);margin-top:8px;text-align:center;max-width:175px;line-height:1.4}
+#score-bars{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.sbar-row{display:flex;flex-direction:column;gap:4px}
+.sbar-top{display:flex;justify-content:space-between;font-size:.7rem}
+.sbar-label{color:var(--text2)}
+.sbar-val{color:var(--text);font-family:monospace;font-weight:600}
+.sbar-outer{height:8px;background:var(--bg3);border-radius:4px;overflow:hidden}
+.sbar-inner{height:100%;border-radius:4px;transition:width .5s}
+.sbar-elec .sbar-inner{background:var(--red)}
+.sbar-mech .sbar-inner{background:var(--orange)}
+#suspect-box{background:var(--bg2);border:1px solid var(--border2);border-radius:10px;padding:10px 14px}
+#suspect-label{font-size:.62rem;text-transform:uppercase;color:var(--text2);letter-spacing:.5px;margin-bottom:4px}
+#suspect-text{font-size:.84rem;color:var(--yellow);font-weight:600;line-height:1.4}
+/* ── Sensor grid ── */
+.m-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:7px}
+.mc{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 13px;transition:border-color .3s,box-shadow .3s}
+.mc.good{border-color:var(--green)}
+.mc.warn{border-color:var(--orange)}
+.mc.bad{border-color:var(--red);box-shadow:0 0 8px rgba(255,59,48,.15)}
+.mc-lbl{font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:2px;letter-spacing:.4px}
+.mc-val{font-size:1.35rem;font-weight:700;font-family:monospace}
+.mc-sub{font-size:.65rem;color:var(--text2);margin-top:2px}
+/* ── Evidence list ── */
+#evidence-list{display:flex;flex-direction:column;gap:5px}
+.ev-item{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:.74rem}
+.ev-item.HIGH{border-color:var(--red)}
+.ev-item.MEDIUM{border-color:var(--orange)}
+.ev-item.LOW{border-color:var(--border2)}
+.ev-item.mechanical{border-color:var(--blue)}
+.ev-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.ev-badge{font-size:.6rem;padding:1px 7px;border-radius:10px;font-weight:700;text-transform:uppercase}
+.ev-badge.HIGH{background:rgba(255,59,48,.2);color:var(--red)}
+.ev-badge.MEDIUM{background:rgba(245,166,35,.2);color:var(--orange)}
+.ev-badge.LOW{background:rgba(30,58,95,.5);color:var(--text2)}
+.ev-badge.mechanical{background:rgba(96,165,250,.15);color:var(--blue)}
+.ev-sensor{font-weight:600;color:var(--cyan);font-size:.76rem}
+.ev-type{font-size:.6rem;color:var(--text2);margin-left:auto}
+.ev-detail{color:var(--text3);line-height:1.5}
+/* ── Test plan ── */
+#test-plan{display:flex;flex-direction:column;gap:6px}
+.test-card{background:var(--bg2);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.test-hdr{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;user-select:none}
+.test-hdr:hover{background:rgba(167,139,250,.05)}
+.test-num{font-size:.65rem;color:var(--text2);background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:1px 6px;font-family:monospace}
+.test-title{font-size:.82rem;font-weight:600;color:var(--text)}
+.test-tool{font-size:.65rem;color:var(--text2);margin-left:auto}
+.test-expand{font-size:.7rem;color:var(--text2);margin-left:6px}
+.test-body{display:none;padding:0 12px 10px;font-size:.74rem;color:var(--text3);line-height:1.6}
+.test-body.open{display:block}
+.test-body ol{padding-left:16px}
+.test-body li{padding:2px 0}
+.test-pass{margin-top:6px;padding:5px 9px;background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.25);border-radius:5px;color:var(--green);font-size:.7rem}
+.test-fail{margin-top:4px;padding:5px 9px;background:rgba(255,59,48,.07);border:1px solid rgba(255,59,48,.2);border-radius:5px;color:var(--red);font-size:.7rem}
+.test-note{margin-top:4px;padding:5px 9px;background:rgba(96,165,250,.07);border:1px solid rgba(96,165,250,.2);border-radius:5px;color:var(--blue);font-size:.7rem}
+/* ── Trouble spots side panel ── */
+#spots-list{flex:1;overflow-y:auto;padding:8px}
+.spot{padding:8px 10px;border-bottom:1px solid rgba(30,40,64,.5);font-size:.72rem}
+.spot-loc{font-weight:600;color:var(--yellow);margin-bottom:3px;font-size:.75rem}
+.spot-issue{color:var(--text3);line-height:1.4;margin-bottom:3px}
+.spot-test{color:var(--cyan);font-size:.68rem;line-height:1.4}
+.spot-sensors{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.spot-sensor-tag{font-size:.6rem;padding:1px 6px;background:rgba(167,139,250,.1);border:1px solid rgba(167,139,250,.3);border-radius:8px;color:var(--accent)}
+/* ── AI advice panel ── */
+#ai-panel{background:var(--bg3);border-top:1px solid var(--border);padding:8px;flex-shrink:0}
+#ai-q-row{display:flex;gap:6px}
+#ai-q{flex:1;background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:6px 10px;color:var(--text);font-size:.78rem;outline:none}
+#ai-q:focus{border-color:var(--accent)}
+#ai-ask{padding:5px 12px;background:var(--accent);color:#000;border:none;border-radius:7px;font-size:.76rem;font-weight:700;cursor:pointer}
+#ai-resp{font-size:.72rem;color:var(--text3);line-height:1.55;padding:6px 4px;max-height:140px;overflow-y:auto;margin-top:5px;white-space:pre-wrap}
+/* ── Bottom bar ── */
+#bottombar{height:28px;background:var(--bg2);border-top:1px solid var(--border);display:flex;align-items:center;gap:16px;padding:0 18px;font-size:.7rem;color:var(--text2);flex-shrink:0}
+.bs span{color:var(--cyan);font-family:monospace}
+/* ── Buttons ── */
+#ctrl-row{display:flex;gap:6px;align-items:center}
+.btn{padding:5px 14px;border-radius:7px;border:1px solid;font-size:.76rem;font-weight:600;cursor:pointer;transition:.15s}
+.btn-start{background:var(--green);color:#000;border-color:var(--green)}
+.btn-stop{background:rgba(255,59,48,.2);color:var(--red);border-color:var(--red)}
+.btn-once{background:rgba(0,212,255,.12);color:var(--cyan);border-color:var(--cyan)}
+.btn-ai{background:rgba(167,139,250,.15);color:var(--accent);border-color:var(--accent)}
+#poll-interval{background:var(--bg3);border:1px solid var(--border);border-radius:5px;color:var(--text2);padding:3px 7px;font-size:.74rem}
+#status-txt{font-size:.73rem;color:var(--text2);font-style:italic}
+/* ── Overlay ── */
+#overlay{position:fixed;inset:0;background:rgba(6,10,16,.94);display:flex;align-items:center;justify-content:center;z-index:200}
+#ov-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:28px 32px;width:380px}
+#ov-box h2{font-size:1rem;color:var(--accent);margin-bottom:6px}
+#ov-box p{font-size:.78rem;color:var(--text2);margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field label{font-size:.68rem;text-transform:uppercase;color:var(--text2)}
+.field input,.field select{background:var(--bg3);border:1px solid var(--border);border-radius:7px;padding:8px;color:var(--text);font-size:.88rem;outline:none}
+#go-btn{width:100%;padding:10px;background:var(--accent);color:#000;border:none;border-radius:8px;font-size:.92rem;font-weight:700;cursor:pointer}
+#ov-err{font-size:.75rem;color:var(--red);margin-top:6px;min-height:14px}
+.subsec{font-size:.68rem;text-transform:uppercase;color:var(--text2);letter-spacing:.5px;margin-bottom:3px}
+</style>
+</head>
+<body>
+<div id="app">
+<!-- ── Topbar ── -->
+<div id="topbar">
+  <div class="tlogo">
+    <img class="tlogo-img" src="/static/logo.png" onerror="this.style.display='none'">
+    BlueTunth
+  </div>
+  <div style="font-size:.8rem;color:var(--text2)">▸ 2006 Toyota 2AZ-FE · Rich Fuel Trim · Electrical Fault Diagnosis</div>
+  <div class="spacer"></div>
+  <div id="nav-links">
+    <a href="/diagnostics">⬅ Hub</a>
+    <a href="/diagnose">Gen Diag</a>
+    <a href="/diagnose/o2sensor">O2</a>
+    <a href="/diagnose/maf">MAF</a>
+    <a href="/obd2">OBD2</a>
+  </div>
+  <div id="conn-status" class="disconnected">Not Connected</div>
+</div>
+
+<!-- ── Content ── -->
+<div id="content">
+<div id="main-panel">
+
+  <!-- Controls -->
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:10px 14px">
+    <div id="ctrl-row">
+      <button class="btn btn-start" onclick="startPolling()">▶ Start Monitor</button>
+      <button class="btn btn-stop" onclick="stopPolling()">■ Stop</button>
+      <button class="btn btn-once" onclick="fetchOnce()">⟳ Fetch Once</button>
+      <button class="btn btn-ai" onclick="askAI('')">🤖 AI Interpret</button>
+      <select id="poll-interval">
+        <option value="3000">3s</option>
+        <option value="5000" selected>5s</option>
+        <option value="10000">10s</option>
+      </select>
+      <span id="status-txt">Idle — connect OBD2 adapter then Start</span>
+    </div>
+  </div>
+
+  <!-- Score Row -->
+  <div id="score-row">
+    <!-- Ring gauge -->
+    <div id="score-box">
+      <div id="score-ring-wrap">
+        <svg id="score-ring" width="120" height="120" viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(30,58,95,.5)" stroke-width="10"/>
+          <circle id="ring-arc" cx="60" cy="60" r="50" fill="none"
+            stroke="var(--text2)" stroke-width="10"
+            stroke-dasharray="0 314" stroke-linecap="round"
+            style="transition:stroke-dasharray .6s,stroke .4s"/>
+        </svg>
+        <div id="score-inner">
+          <div id="score-num">--</div>
+          <div id="score-lbl">Elec Risk</div>
+        </div>
+      </div>
+      <div id="score-verdict" style="color:var(--text2)">Waiting for data...</div>
+    </div>
+    <!-- Bars + suspect -->
+    <div style="display:flex;flex-direction:column;gap:7px">
+      <div id="score-bars">
+        <div class="sbar-row sbar-elec">
+          <div class="sbar-top"><span class="sbar-label">Electrical Fault Probability</span><span class="sbar-val" id="elec-pct">--%</span></div>
+          <div class="sbar-outer"><div class="sbar-inner" id="elec-bar" style="width:0%"></div></div>
+        </div>
+        <div class="sbar-row sbar-mech">
+          <div class="sbar-top"><span class="sbar-label">Mechanical / Fuel Issue</span><span class="sbar-val" id="mech-pct">--%</span></div>
+          <div class="sbar-outer"><div class="sbar-inner" id="mech-bar" style="width:0%;background:var(--orange)"></div></div>
+        </div>
+        <div style="font-size:.68rem;color:var(--text2);margin-top:2px" id="confidence-txt">Confidence: —</div>
+      </div>
+      <div id="suspect-box">
+        <div id="suspect-label">Top Suspect</div>
+        <div id="suspect-text">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sensor Grid -->
+  <div class="sec-hdr">Live Sensors</div>
+  <div class="m-grid" id="sensor-grid">
+    <div class="mc" id="mc-stft"><div class="mc-lbl">STFT Bank 1</div><div class="mc-val" id="val-stft">--</div><div class="mc-sub">Short Term Fuel Trim</div></div>
+    <div class="mc" id="mc-ltft"><div class="mc-lbl">LTFT Bank 1</div><div class="mc-val" id="val-ltft">--</div><div class="mc-sub">Long Term Fuel Trim</div></div>
+    <div class="mc" id="mc-maf"><div class="mc-lbl">MAF Flow</div><div class="mc-val" id="val-maf">--</div><div class="mc-sub">g/s (idle: 3–6)</div></div>
+    <div class="mc" id="mc-ect"><div class="mc-lbl">Coolant Temp</div><div class="mc-val" id="val-ect">--</div><div class="mc-sub">°C (warm: 80+)</div></div>
+    <div class="mc" id="mc-iat"><div class="mc-lbl">Intake Temp</div><div class="mc-val" id="val-iat">--</div><div class="mc-sub">°C</div></div>
+    <div class="mc" id="mc-o2up"><div class="mc-lbl">O2 B1S1</div><div class="mc-val" id="val-o2up">--</div><div class="mc-sub">V (should oscillate)</div></div>
+    <div class="mc" id="mc-o2dn"><div class="mc-lbl">O2 B1S2</div><div class="mc-val" id="val-o2dn">--</div><div class="mc-sub">V (post-cat)</div></div>
+    <div class="mc" id="mc-volts"><div class="mc-lbl">Sys Voltage</div><div class="mc-val" id="val-volts">--</div><div class="mc-sub">V (run: 13.8–14.7)</div></div>
+    <div class="mc" id="mc-rpm"><div class="mc-lbl">RPM</div><div class="mc-val" id="val-rpm">--</div><div class="mc-sub">Engine Speed</div></div>
+    <div class="mc" id="mc-map"><div class="mc-lbl">MAP</div><div class="mc-val" id="val-map">--</div><div class="mc-sub">kPa (idle: 28–40)</div></div>
+    <div class="mc" id="mc-tps"><div class="mc-lbl">Throttle %</div><div class="mc-val" id="val-tps">--</div><div class="mc-sub">Position Sensor</div></div>
+    <div class="mc" id="mc-timing"><div class="mc-lbl">Timing Adv</div><div class="mc-val" id="val-timing">--</div><div class="mc-sub">° BTDC</div></div>
+  </div>
+
+  <!-- Evidence -->
+  <div class="sec-hdr">Diagnostic Evidence</div>
+  <div id="evidence-list"><div style="color:var(--text2);font-size:.76rem;padding:6px">No data yet — fetch a reading to populate evidence.</div></div>
+
+  <!-- Test Plan -->
+  <div class="sec-hdr">Ordered Test Plan</div>
+  <div id="test-plan"><div style="color:var(--text2);font-size:.76rem;padding:6px">Fetch data to generate ordered test plan.</div></div>
+
+</div><!-- /main-panel -->
+
+<!-- ── Side Panel ── -->
+<div id="side-panel">
+  <div id="side-title">⚡ Known 2AZ-FE Trouble Spots</div>
+  <div id="spots-list"></div>
+  <!-- AI -->
+  <div id="ai-panel">
+    <div style="font-size:.68rem;text-transform:uppercase;color:var(--text2);letter-spacing:.5px;margin-bottom:5px">🤖 AI Advice (Ollama/Qwen)</div>
+    <div id="ai-q-row">
+      <input id="ai-q" type="text" placeholder="Ask about the rich trim, grounds, MAF..." onkeydown="if(event.key==='Enter')askAI(this.value)">
+      <button id="ai-ask" onclick="askAI(document.getElementById('ai-q').value)">Ask</button>
+    </div>
+    <div id="ai-resp" style="color:var(--text2)">Press AI Interpret or type a question...</div>
+  </div>
+</div>
+</div><!-- /content -->
+
+<!-- Bottombar -->
+<div id="bottombar">
+  <div class="bs">Session: <span id="bb-sess">default</span></div>
+  <div class="bs">STFT: <span id="bb-stft">--</span></div>
+  <div class="bs">LTFT: <span id="bb-ltft">--</span></div>
+  <div class="bs">MAF: <span id="bb-maf">--</span></div>
+  <div class="bs">O2: <span id="bb-o2">--</span></div>
+  <div class="bs">V: <span id="bb-volts">--</span></div>
+  <div class="spacer"></div>
+  <div id="bb-time" style="color:var(--text2)">—</div>
+</div>
+</div><!-- /app -->
+
+<!-- Session Overlay -->
+<div id="overlay">
+  <div id="ov-box">
+    <h2>🔧 2AZ-FE Rich Trim Diagnosis</h2>
+    <p>Connect your ELM327 OBD2 adapter, start a session, then monitor live fuel trim + electrical sensor data to diagnose rich condition.</p>
+    <div class="field">
+      <label>Session ID</label>
+      <input id="ov-sess" value="default">
+    </div>
+    <div class="field">
+      <label>OBD2 Port (or leave blank for BT/WiFi auto)</label>
+      <input id="ov-port" placeholder="COM3, /dev/rfcomm0, or blank">
+    </div>
+    <button id="go-btn" onclick="startSession()">Connect & Start Diagnosis</button>
+    <div id="ov-err"></div>
+    <div style="margin-top:10px;font-size:.71rem;color:var(--text2)">Or <a href="#" onclick="dismissOverlay()" style="color:var(--accent)">use existing session</a></div>
+  </div>
+</div>
+
+<script>
+const SESSION_ID = () => document.getElementById('bb-sess').textContent;
+let pollTimer = null;
+let lastSnapshot = {};
+let lastScore = {};
+
+// ── Overlay ──
+async function startSession() {
+  const sess = document.getElementById('ov-sess').value.trim() || 'default';
+  const port = document.getElementById('ov-port').value.trim();
+  document.getElementById('bb-sess').textContent = sess;
+  const err = document.getElementById('ov-err');
+  err.textContent = '';
+  try {
+    const body = {session_id: sess};
+    if (port) body.port = port;
+    const r = await fetch('/api/obd2/connect', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!d.ok) { err.textContent = d.error || 'Connection failed'; return; }
+    document.getElementById('overlay').style.display = 'none';
+    setConn(true);
+    loadStaticContext();
+    fetchOnce();
+    startPolling();
+  } catch(e) {
+    err.textContent = 'Error: ' + e.message;
+  }
+}
+
+function dismissOverlay() {
+  document.getElementById('overlay').style.display = 'none';
+  loadStaticContext();
+  fetchOnce();
+}
+
+// ── Polling ──
+function startPolling() {
+  stopPolling();
+  const iv = parseInt(document.getElementById('poll-interval').value);
+  pollTimer = setInterval(fetchOnce, iv);
+  document.getElementById('status-txt').textContent = `Polling every ${iv/1000}s...`;
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  document.getElementById('status-txt').textContent = 'Paused';
+}
+
+// ── Fetch once ──
+async function fetchOnce() {
+  document.getElementById('status-txt').textContent = 'Fetching...';
+  try {
+    const r = await fetch(`/api/diagnostic/toyota-2azfe/electrical?session_id=${SESSION_ID()}`);
+    const d = await r.json();
+    if (!d.ok) { setStatus('Error: ' + d.error); return; }
+    lastSnapshot = d.snapshot || {};
+    lastScore = d.score || {};
+    renderSensors(d.snapshot, d.pid_map);
+    renderScore(d.score);
+    renderEvidence(d.score);
+    renderTestPlan(d.test_plan);
+    setStatus('Updated ' + new Date().toLocaleTimeString());
+    setConn(true);
+  } catch(e) {
+    setStatus('Fetch error: ' + e.message);
+  }
+}
+
+// ── Load static context (trouble spots) ──
+async function loadStaticContext() {
+  try {
+    const r = await fetch('/api/diagnostic/toyota-2azfe/context');
+    const d = await r.json();
+    if (d.ok) renderSpots(d.trouble_spots);
+  } catch(e) {}
+}
+
+// ── Render sensors ──
+function renderSensors(snap, pidMap) {
+  const map = {
+    '0106': {el:'val-stft', mc:'mc-stft', unit:'%', good:[-5,5], bad:[-10,10]},
+    '0107': {el:'val-ltft', mc:'mc-ltft', unit:'%', good:[-5,5], bad:[-10,10]},
+    '0110': {el:'val-maf',  mc:'mc-maf',  unit:' g/s', good:[2.5,7], bad:[0,10]},
+    '0105': {el:'val-ect',  mc:'mc-ect',  unit:'°C', good:[75,108], bad:[0,130]},
+    '010F': {el:'val-iat',  mc:'mc-iat',  unit:'°C', good:[-10,70], bad:[-20,80]},
+    '0114': {el:'val-o2up', mc:'mc-o2up', unit:'V', good:[0.1,0.9], bad:null},
+    '0115': {el:'val-o2dn', mc:'mc-o2dn', unit:'V', good:[0,0.6], bad:null},
+    '0142': {el:'val-volts',mc:'mc-volts',unit:'V', good:[13.5,14.7], bad:[12,15]},
+    '010C': {el:'val-rpm',  mc:'mc-rpm',  unit:' rpm', good:[600,1200], bad:[0,4000]},
+    '010B': {el:'val-map',  mc:'mc-map',  unit:' kPa', good:[25,45], bad:[10,80]},
+    '0111': {el:'val-tps',  mc:'mc-tps',  unit:'%', good:[0,30], bad:null},
+    '010E': {el:'val-timing',mc:'mc-timing',unit:'°', good:[5,25], bad:null},
+  };
+  for (const [pid, cfg] of Object.entries(map)) {
+    const entry = snap[pid];
+    const el = document.getElementById(cfg.el);
+    const mc = document.getElementById(cfg.mc);
+    if (!el || !mc) continue;
+    if (!entry || entry.value == null) {
+      el.textContent = '--'; mc.className = 'mc'; continue;
+    }
+    const v = entry.value;
+    el.textContent = (typeof v === 'number' ? v.toFixed(v < 10 ? 2 : 0) : v) + cfg.unit;
+    mc.className = 'mc';
+    if (cfg.good) {
+      const [lo, hi] = cfg.good;
+      if (v >= lo && v <= hi) mc.classList.add('good');
+      else if (cfg.bad) {
+        const [blo, bhi] = cfg.bad;
+        if (v < blo || v > bhi) mc.classList.add('bad');
+        else mc.classList.add('warn');
+      } else {
+        mc.classList.add('warn');
+      }
+    }
+  }
+  // fuel trim special: both negative = bad
+  const stftV = _sv(snap, '0106');
+  const ltftV = _sv(snap, '0107');
+  if (stftV !== null && ltftV !== null) {
+    const combined = stftV + ltftV;
+    document.getElementById('mc-stft').className = 'mc ' + (stftV < -5 ? 'bad' : stftV < -2 ? 'warn' : 'good');
+    document.getElementById('mc-ltft').className = 'mc ' + (ltftV < -10 ? 'bad' : ltftV < -5 ? 'warn' : 'good');
+  }
+  // bottom bar
+  const bbs = (pid, sfx='') => { const v=_sv(snap,pid); return v!==null ? v.toFixed(1)+sfx : '--'; };
+  document.getElementById('bb-stft').textContent = bbs('0106','%');
+  document.getElementById('bb-ltft').textContent = bbs('0107','%');
+  document.getElementById('bb-maf').textContent = bbs('0110','g/s');
+  document.getElementById('bb-o2').textContent = bbs('0114','V');
+  document.getElementById('bb-volts').textContent = bbs('0142','V');
+}
+
+function _sv(snap, pid) {
+  const e = snap[pid];
+  if (!e || e.value == null) return null;
+  return e.value;
+}
+
+// ── Render score ──
+function renderScore(score) {
+  if (!score) return;
+  const es = score.electrical_score || 0;
+  const epct = score.electrical_pct || 0;
+  const mpct = score.mechanical_pct || 0;
+  const circ = 314;
+  // ring
+  const arc = circ * es / 100;
+  const ring = document.getElementById('ring-arc');
+  ring.setAttribute('stroke-dasharray', `${arc} ${circ - arc}`);
+  const col = es > 60 ? 'var(--red)' : es > 35 ? 'var(--orange)' : 'var(--green)';
+  ring.style.stroke = col;
+  document.getElementById('score-num').textContent = es;
+  document.getElementById('score-num').style.color = col;
+  // bars
+  document.getElementById('elec-pct').textContent = epct + '%';
+  document.getElementById('mech-pct').textContent = mpct + '%';
+  document.getElementById('elec-bar').style.width = epct + '%';
+  document.getElementById('mech-bar').style.width = mpct + '%';
+  document.getElementById('confidence-txt').textContent = 'Confidence: ' + (score.confidence || '—');
+  // suspect
+  document.getElementById('suspect-text').textContent = score.top_suspect || '—';
+  // verdict
+  let vtext = '';
+  if (es >= 60) vtext = '⚠ HIGH electrical probability — inspect harness and grounds first';
+  else if (es >= 35) vtext = '⚡ MODERATE electrical risk — run ground resistance test';
+  else if (score.mechanical_score >= 30) vtext = '🔧 Lean toward mechanical/fuel cause — check EVAP purge, injectors';
+  else vtext = 'Insufficient data — run more tests';
+  document.getElementById('score-verdict').textContent = vtext;
+  document.getElementById('score-verdict').style.color = es >= 60 ? 'var(--red)' : es >= 35 ? 'var(--orange)' : 'var(--text3)';
+}
+
+// ── Render evidence ──
+function renderEvidence(score) {
+  const list = document.getElementById('evidence-list');
+  if (!score || !score.evidence || !score.evidence.length) {
+    list.innerHTML = '<div style="color:var(--text2);font-size:.76rem;padding:6px">No diagnostic evidence detected — readings may be within normal range or data unavailable.</div>';
+    return;
+  }
+  list.innerHTML = score.evidence.map(ev => `
+    <div class="ev-item ${ev.weight} ${ev.type}">
+      <div class="ev-top">
+        <span class="ev-badge ${ev.weight}">${ev.weight}</span>
+        <span class="ev-sensor">${ev.sensor}</span>
+        <span class="ev-type">${ev.type}</span>
+      </div>
+      <div class="ev-detail">${ev.detail}</div>
+    </div>`).join('');
+}
+
+// ── Render test plan ──
+function renderTestPlan(tests) {
+  const tp = document.getElementById('test-plan');
+  if (!tests || !tests.length) {
+    tp.innerHTML = '<div style="color:var(--text2);font-size:.76rem;padding:6px">No test plan generated.</div>';
+    return;
+  }
+  tp.innerHTML = tests.map((t, i) => {
+    const steps = (t.steps || []).map((s,j) => `<li>${s}</li>`).join('');
+    const pass = t.expected_pass ? `<div class="test-pass">✔ PASS: ${t.expected_pass}</div>` : '';
+    const fail = t.expected_fail_sign ? `<div class="test-fail">✘ FAIL SIGN: ${t.expected_fail_sign}</div>` : '';
+    const note = t.note ? `<div class="test-note">ℹ ${t.note}</div>` : '';
+    return `<div class="test-card">
+      <div class="test-hdr" onclick="toggleTest(this)">
+        <span class="test-num">#${i+1}</span>
+        <span class="test-title">${t.name}</span>
+        <span class="test-tool">${t.tool || ''}</span>
+        <span class="test-expand">▸</span>
+      </div>
+      <div class="test-body">
+        <ol>${steps}</ol>
+        ${pass}${fail}${note}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleTest(hdr) {
+  const body = hdr.nextElementSibling;
+  const exp = hdr.querySelector('.test-expand');
+  body.classList.toggle('open');
+  exp.textContent = body.classList.contains('open') ? '▾' : '▸';
+}
+
+// ── Render trouble spots ──
+function renderSpots(spots) {
+  if (!spots) return;
+  document.getElementById('spots-list').innerHTML = spots.map(s => `
+    <div class="spot">
+      <div class="spot-loc">📍 ${s.location}</div>
+      <div class="spot-issue">${s.issue}</div>
+      <div class="spot-test">🔍 ${s.test}</div>
+      <div class="spot-sensors">${(s.sensors_affected||[]).map(x=>`<span class="spot-sensor-tag">${x}</span>`).join('')}</div>
+    </div>`).join('');
+}
+
+// ── AI advice ──
+async function askAI(question) {
+  const resp = document.getElementById('ai-resp');
+  resp.style.color = 'var(--accent)';
+  resp.textContent = '🤖 Asking AI...';
+  try {
+    const r = await fetch('/api/diagnostic/toyota-2azfe/ai-advice', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({score: lastScore, snapshot: lastSnapshot, question: question || ''})
+    });
+    const d = await r.json();
+    resp.style.color = 'var(--text3)';
+    if (d.ok && d.advice) {
+      resp.textContent = `[${d.model || 'AI'}]\n\n${d.advice}`;
+    } else {
+      resp.textContent = 'AI unavailable: ' + (d.error || 'no response');
+    }
+  } catch(e) {
+    resp.style.color = 'var(--red)';
+    resp.textContent = 'AI error: ' + e.message;
+  }
+}
+
+// ── Helpers ──
+function setStatus(msg) {
+  document.getElementById('status-txt').textContent = msg;
+  document.getElementById('bb-time').textContent = msg;
+}
+function setConn(ok) {
+  const el = document.getElementById('conn-status');
+  el.textContent = ok ? 'Connected' : 'Disconnected';
+  el.className = ok ? 'connected' : 'disconnected';
+}
+
+// ── Init ──
+loadStaticContext();
+</script>
+</body>
+</html>

@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BlueTunth — Data Graph</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;--bg4:#060e1c;
+  --border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;
+  --purple:#a78bfa;--yellow:#fbbf24;--blue:#3b82f6;--pink:#f472b6;
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ── Navbar ── */
+.navbar{display:flex;align-items:center;gap:12px;height:66px;padding:0 16px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;z-index:50;position:relative}
+.logo-link{display:flex;align-items:center;gap:8px;text-decoration:none}
+.nav-logo{height:50px;width:50px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(0,212,255,.45))}
+.nav-wordmark{font-size:1.1rem;font-weight:900;letter-spacing:-.3px}
+.nav-wordmark span{color:var(--cyan)}
+.spacer{flex:1}
+.nav-links{display:flex;gap:2px;font-size:.75rem;flex-wrap:wrap}
+.nav-links a{color:var(--text2);text-decoration:none;padding:3px 8px;border-radius:5px;border:1px solid transparent;transition:all .15s;white-space:nowrap}
+.nav-links a:hover,.nav-links a.active{border-color:var(--border2);color:var(--cyan);background:rgba(0,212,255,.06)}
+.nav-links a.nav-diag{color:#a78bfa}
+.nav-links a.nav-diag:hover,.nav-links a.nav-diag.active{background:#1e1535;color:#c4b5fd;border-color:#4c1d95}
+#conn-badge{font-size:.7rem;padding:2px 8px;border-radius:12px;border:1px solid var(--border);color:var(--text2)}
+#conn-badge.live{color:var(--green);border-color:var(--green)}
+#mode-badge{font-size:.7rem;padding:2px 8px;border-radius:12px;border:1px solid;margin-left:4px}
+.mode-live{color:var(--cyan);border-color:var(--cyan);background:rgba(0,212,255,.06)}
+.mode-play{color:var(--orange);border-color:var(--orange);background:rgba(245,166,35,.06);animation:pulse 1.5s ease-in-out infinite}
+.mode-rec{color:var(--red);border-color:var(--red);background:rgba(255,59,48,.06);animation:pulse .9s ease-in-out infinite}
+
+/* ── App layout ── */
+#app{display:flex;flex-direction:column;height:100vh}
+#body{flex:1;display:grid;grid-template-columns:240px 1fr;overflow:hidden}
+
+/* ── Left sidebar ── */
+#sidebar{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+#sidebar-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.stab{flex:1;padding:8px 4px;font-size:.68rem;text-align:center;cursor:pointer;
+  color:var(--text2);border-bottom:2px solid transparent;text-transform:uppercase;letter-spacing:.4px;transition:all .15s}
+.stab.active{color:var(--cyan);border-color:var(--cyan)}
+.spanel{flex:1;overflow-y:auto;padding:10px 8px;display:none}
+.spanel.active{display:block}
+.spanel::-webkit-scrollbar{width:3px}
+.spanel::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* PID selector */
+.pid-search{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:7px;
+  padding:6px 9px;color:var(--text);font-size:.78rem;outline:none;margin-bottom:8px}
+.pid-search:focus{border-color:var(--cyan)}
+.pid-group-title{font-size:.6rem;text-transform:uppercase;letter-spacing:.8px;color:var(--text2);
+  margin:10px 0 5px;padding-left:2px}
+.pid-item{display:flex;align-items:center;gap:7px;padding:5px 6px;border-radius:6px;
+  cursor:pointer;transition:background .1s;border:1px solid transparent}
+.pid-item:hover{background:rgba(0,212,255,.05);border-color:var(--border)}
+.pid-item.added{border-color:var(--cyan);background:rgba(0,212,255,.07)}
+.pid-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.pid-name{font-size:.72rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pid-code{font-size:.6rem;font-family:monospace;color:var(--text2)}
+.pid-add-btn{font-size:.6rem;padding:1px 6px;border-radius:4px;border:1px solid var(--border2);
+  background:transparent;color:var(--text2);cursor:pointer;flex-shrink:0}
+.pid-add-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.pid-add-btn.remove{border-color:var(--red);color:var(--red)}
+
+/* Active series */
+.series-row{display:flex;align-items:center;gap:6px;padding:5px 6px;background:var(--bg3);
+  border-radius:7px;margin-bottom:5px;border:1px solid var(--border);animation:fadeIn .2s ease}
+.series-swatch{width:12px;height:12px;border-radius:3px;flex-shrink:0;cursor:pointer}
+.series-name{font-size:.72rem;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.series-val{font-size:.75rem;font-weight:700;font-family:monospace;min-width:46px;text-align:right}
+.series-remove{background:none;border:none;cursor:pointer;color:var(--text2);font-size:.8rem;padding:0 2px;flex-shrink:0}
+.series-remove:hover{color:var(--red)}
+.series-axis{font-size:.6rem;padding:2px 5px;border-radius:3px;border:1px solid var(--border);
+  color:var(--text2);background:var(--bg);cursor:pointer;flex-shrink:0}
+.series-axis.right{border-color:var(--orange);color:var(--orange)}
+#no-series{font-size:.75rem;color:var(--text2);text-align:center;padding:20px 10px}
+
+/* Recordings list */
+.rec-item{padding:8px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+  margin-bottom:6px;cursor:pointer;transition:border-color .2s;animation:fadeIn .2s ease}
+.rec-item:hover{border-color:var(--cyan)}
+.rec-item.active{border-color:var(--orange);background:rgba(245,166,35,.06)}
+.rec-label{font-size:.78rem;font-weight:600;margin-bottom:2px}
+.rec-meta{font-size:.65rem;color:var(--text2)}
+.rec-tag{font-size:.6rem;padding:1px 6px;border-radius:8px;border:1px solid var(--border);color:var(--text2);margin-right:4px}
+.rec-actions{display:flex;gap:4px;margin-top:5px}
+.ra{font-size:.65rem;padding:2px 8px;border-radius:4px;border:1px solid var(--border2);
+  background:transparent;color:var(--text2);cursor:pointer}
+.ra:hover{border-color:var(--cyan);color:var(--cyan)}
+.ra.del:hover{border-color:var(--red);color:var(--red)}
+.ra.compare{border-color:var(--purple);color:var(--purple)}
+.ra.compare:hover{background:rgba(167,139,250,.1)}
+#rec-filter{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:6px;
+  padding:5px 8px;color:var(--text);font-size:.75rem;outline:none;margin-bottom:8px}
+
+/* ── Main chart area ── */
+#main{display:flex;flex-direction:column;overflow:hidden}
+#chart-toolbar{
+  display:flex;align-items:center;gap:8px;padding:6px 12px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap
+}
+.tb-btn{padding:4px 12px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);
+  color:var(--text2);font-size:.75rem;cursor:pointer;transition:all .15s;white-space:nowrap}
+.tb-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.tb-btn.active{background:rgba(0,212,255,.08);border-color:var(--cyan);color:var(--cyan)}
+.tb-btn.rec-btn{border-color:var(--red);color:var(--red)}
+.tb-btn.rec-btn.recording{background:rgba(255,59,48,.15);animation:pulse .9s ease-in-out infinite}
+.tb-sep{width:1px;height:22px;background:var(--border);flex-shrink:0}
+.tb-label{font-size:.68rem;color:var(--text2);white-space:nowrap}
+#window-select{background:var(--bg3);border:1px solid var(--border);border-radius:5px;
+  padding:3px 6px;color:var(--text);font-size:.73rem;outline:none}
+#chart-wrap{flex:1;position:relative;overflow:hidden}
+#chart-canvas{display:block;width:100%;height:100%}
+#crosshair-tooltip{
+  position:absolute;background:rgba(10,16,32,.95);border:1px solid var(--border2);
+  border-radius:8px;padding:8px 12px;font-size:.72rem;pointer-events:none;
+  display:none;z-index:10;min-width:140px;backdrop-filter:blur(4px)
+}
+.ct-row{display:flex;justify-content:space-between;gap:16px;margin-bottom:2px}
+.ct-label{color:var(--text2)}
+.ct-val{font-family:monospace;font-weight:600}
+.ct-ts{font-size:.65rem;color:var(--text2);border-top:1px solid var(--border);padding-top:4px;margin-top:4px}
+#x-axis{height:24px;background:var(--bg2);border-top:1px solid var(--border);flex-shrink:0;position:relative}
+#x-axis canvas{display:block;width:100%;height:100%}
+
+/* ── Bottom bar ── */
+#bottombar{height:30px;background:var(--bg2);border-top:1px solid var(--border);
+  display:flex;align-items:center;gap:16px;padding:0 12px;font-size:.7rem;color:var(--text2);flex-shrink:0}
+.bb-stat{display:flex;gap:4px}
+.bb-stat span{color:var(--cyan);font-family:monospace}
+#pb-bar{flex:1;height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;cursor:pointer;margin:0 8px;display:none}
+#pb-fill{height:100%;background:var(--orange);border-radius:3px;transition:width .1s;width:0%}
+#pb-time{font-family:monospace;color:var(--orange);font-size:.7rem;display:none}
+
+/* ── Overlay ── */
+#overlay{position:fixed;inset:0;background:rgba(6,10,16,.94);display:flex;
+  align-items:center;justify-content:center;z-index:200}
+#ov-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:28px 32px;width:380px;max-width:95vw}
+#ov-box h2{font-size:1rem;color:var(--cyan);margin-bottom:6px}
+#ov-box p{font-size:.78rem;color:var(--text2);margin-bottom:14px}
+#ov-det{background:var(--bg3);border:1px solid var(--border2);border-radius:7px;
+  padding:8px 12px;margin-bottom:12px;font-size:.78rem;color:#7ab8f5;min-height:32px;display:flex;align-items:center}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field label{font-size:.67rem;text-transform:uppercase;letter-spacing:.4px;color:var(--text2)}
+.field input,.field select{background:var(--bg3);border:1px solid var(--border);border-radius:7px;
+  padding:7px 10px;color:var(--text);font-size:.86rem;outline:none;transition:border-color .2s}
+.field input:focus,.field select:focus{border-color:var(--cyan)}
+#ov-skip{width:100%;padding:10px;background:transparent;color:var(--text2);border:1px solid var(--border);
+  border-radius:8px;font-size:.86rem;cursor:pointer;margin-top:6px}
+#ov-skip:hover{border-color:var(--cyan);color:var(--cyan)}
+#go-btn{width:100%;padding:10px;background:var(--cyan);color:#000;border:none;
+  border-radius:8px;font-size:.92rem;font-weight:800;cursor:pointer;margin-top:2px}
+#go-btn:hover{opacity:.87}
+#ov-err{font-size:.75rem;color:var(--red);margin-top:6px;min-height:14px}
+
+/* ── Save recording modal ── */
+#save-modal{position:fixed;inset:0;background:rgba(6,10,16,.9);display:none;align-items:center;justify-content:center;z-index:300}
+#save-box{background:var(--bg2);border:1px solid var(--border2);border-radius:12px;padding:24px 28px;width:340px}
+#save-box h3{font-size:.92rem;color:var(--cyan);margin-bottom:14px}
+#save-box .field input{width:100%}
+.save-btns{display:flex;gap:8px;margin-top:14px}
+.save-btns button{flex:1;padding:8px;border-radius:7px;cursor:pointer;font-size:.82rem;font-weight:700;border:none}
+#save-confirm{background:var(--cyan);color:#000}
+#save-cancel{background:var(--bg3);border:1px solid var(--border);color:var(--text2)}
+</style>
+</head>
+<body>
+<div id="app">
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="nav-wordmark">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph" class="active">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+<div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);font-size:.74rem">
+  <span id="conn-badge">● Disconnected</span>
+  <span id="mode-badge" class="mode-live">LIVE</span>
+</div>
+
+<div id="body">
+  <!-- ── Sidebar ── -->
+  <div id="sidebar">
+    <div id="sidebar-tabs">
+      <div class="stab active" onclick="showTab('pids')">PIDs</div>
+      <div class="stab" onclick="showTab('series')">Series</div>
+      <div class="stab" onclick="showTab('recs')">Recordings</div>
+    </div>
+
+    <!-- PID picker -->
+    <div class="spanel active" id="tab-pids">
+      <input class="pid-search" id="pid-search" placeholder="Search PIDs..." oninput="filterPids(this.value)">
+      <div id="pid-list"></div>
+    </div>
+
+    <!-- Active series -->
+    <div class="spanel" id="tab-series">
+      <div id="no-series">No series added yet.<br>Pick PIDs from the PIDs tab.</div>
+      <div id="series-list"></div>
+      <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
+        <div style="font-size:.65rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px">Y Axis</div>
+        <div style="display:flex;gap:6px;font-size:.7rem;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:4px;color:var(--text2);cursor:pointer">
+            <input type="checkbox" id="dual-axis" onchange="redraw()"> Dual Axis</label>
+          <label style="display:flex;align-items:center;gap:4px;color:var(--text2);cursor:pointer">
+            <input type="checkbox" id="normalize" onchange="redraw()"> Normalize</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recordings -->
+    <div class="spanel" id="tab-recs">
+      <input class="rec-filter" id="rec-filter" placeholder="Filter recordings..." oninput="filterRecs(this.value)">
+      <div id="recs-list"><div style="font-size:.75rem;color:var(--text2);padding:12px 4px">Loading...</div></div>
+    </div>
+  </div>
+
+  <!-- ── Chart area ── -->
+  <div id="main">
+    <div id="chart-toolbar">
+      <span class="tb-label">Window</span>
+      <select id="window-select" onchange="setWindow(this.value)">
+        <option value="30">30s</option>
+        <option value="60" selected>1min</option>
+        <option value="120">2min</option>
+        <option value="300">5min</option>
+        <option value="600">10min</option>
+        <option value="0">All</option>
+      </select>
+      <div class="tb-sep"></div>
+      <button class="tb-btn active" id="btn-live" onclick="setModeLive()">⬤ Live</button>
+      <button class="tb-btn" id="btn-pause" onclick="setModePaused()">⏸ Pause</button>
+      <div class="tb-sep"></div>
+      <button class="tb-btn rec-btn" id="btn-rec" onclick="toggleRecord()">⏺ Record</button>
+      <button class="tb-btn" id="btn-export" onclick="exportCSV()">↓ CSV</button>
+      <div class="tb-sep"></div>
+      <button class="tb-btn" id="btn-clear-buf" onclick="clearBuffer()">✕ Clear</button>
+      <div class="spacer"></div>
+      <button class="tb-btn" id="btn-compare" onclick="toggleCompare()" style="display:none">Compare: OFF</button>
+      <div class="tb-sep" id="sep-compare" style="display:none"></div>
+      <span class="tb-label" id="vin-display" style="color:var(--cyan);display:none"></span>
+    </div>
+    <div id="chart-wrap">
+      <canvas id="chart-canvas"></canvas>
+      <div id="crosshair-tooltip"></div>
+    </div>
+    <div id="x-axis"><canvas id="xaxis-canvas"></canvas></div>
+  </div>
+</div>
+
+<div id="bottombar">
+  <div class="bb-stat">Hz <span id="b-hz">--</span></div>
+  <div class="bb-stat">Pts <span id="b-pts">0</span></div>
+  <div class="bb-stat">Duration <span id="b-dur">0s</span></div>
+  <div id="pb-bar" onclick="pbSeek(event)"><div id="pb-fill"></div></div>
+  <div id="pb-time"></div>
+  <div class="spacer"></div>
+  <button class="tb-btn" style="padding:2px 10px;font-size:.68rem" onclick="location.href='/vehicles'">📋 Vehicle Records</button>
+</div>
+</div>
+
+<!-- Connect overlay -->
+<div id="overlay">
+  <div id="ov-box">
+    <h2>📈 Data Grapher</h2>
+    <p>Add any PIDs from the sidebar and chart them live. Record sessions and compare before/after repair.</p>
+    <div id="ov-det"><span id="ov-det-txt">🔍 Looking for OBD2 adapter...</span></div>
+    <div class="field"><label>Bluetooth Address</label>
+      <input id="inp-addr" placeholder="00:1D:A5:68:98:8A" autocomplete="off"></div>
+    <div class="field"><label>Mode</label>
+      <select id="inp-mode"><option value="spp">Classic BT / SPP</option><option value="ble">BLE</option></select></div>
+    <button id="go-btn" onclick="doConnect()">Connect & Graph</button>
+    <button id="ov-skip" onclick="skipConnect()">→ Browse Recordings Only</button>
+    <div id="ov-err"></div>
+  </div>
+</div>
+
+<!-- Save recording modal -->
+<div id="save-modal">
+  <div id="save-box">
+    <h3>💾 Save Recording</h3>
+    <div class="field"><label>Label</label><input id="save-label" placeholder="e.g. Pre-repair idle"></div>
+    <div class="field"><label>Tag</label>
+      <select id="save-tag" style="background:var(--bg3);border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--text);font-size:.86rem;outline:none">
+        <option value="">None</option>
+        <option value="before">Before Repair</option>
+        <option value="after">After Repair</option>
+        <option value="baseline">Baseline</option>
+        <option value="test">Test Drive</option>
+        <option value="idle">Idle</option>
+        <option value="highway">Highway</option>
+        <option value="wot">WOT</option>
+      </select>
+    </div>
+    <div class="field"><label>Notes</label><input id="save-notes" placeholder="Optional notes"></div>
+    <div class="field"><label>Mileage</label><input id="save-mileage" type="number" placeholder="Current odometer"></div>
+    <div class="save-btns">
+      <button id="save-confirm" onclick="confirmSave()">Save to Database</button>
+      <button id="save-cancel" onclick="closeSaveModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ─── PID Library ──────────────────────────────────────────────────────────────
+const PID_LIB = {
+  'Fuel & Air': [
+    {pid:'0106',name:'STFT B1',unit:'%',min:-30,max:30,color:'#ef4444'},
+    {pid:'0107',name:'LTFT B1',unit:'%',min:-30,max:30,color:'#f97316'},
+    {pid:'0108',name:'STFT B2',unit:'%',min:-30,max:30,color:'#fb923c'},
+    {pid:'0109',name:'LTFT B2',unit:'%',min:-30,max:30,color:'#fbbf24'},
+    {pid:'0110',name:'MAF g/s',unit:'g/s',min:0,max:50,color:'#34d399'},
+    {pid:'010B',name:'MAP kPa',unit:'kPa',min:0,max:255,color:'#06b6d4'},
+    {pid:'0103',name:'Fuel System Status',unit:'',min:0,max:10,color:'#a78bfa'},
+  ],
+  'O2 Sensors': [
+    {pid:'0114',name:'O2 B1S1',unit:'V',min:0,max:1.1,color:'#a78bfa'},
+    {pid:'0115',name:'O2 B1S2',unit:'V',min:0,max:1.1,color:'#c084fc'},
+    {pid:'0118',name:'O2 B2S1',unit:'V',min:0,max:1.1,color:'#f472b6'},
+    {pid:'0119',name:'O2 B2S2',unit:'V',min:0,max:1.1,color:'#fb7185'},
+  ],
+  'Engine': [
+    {pid:'010C',name:'RPM',unit:'rpm',min:0,max:8000,color:'#00d4ff'},
+    {pid:'010D',name:'Speed km/h',unit:'km/h',min:0,max:250,color:'#3b82f6'},
+    {pid:'0111',name:'Throttle %',unit:'%',min:0,max:100,color:'#f472b6'},
+    {pid:'0104',name:'Engine Load %',unit:'%',min:0,max:100,color:'#a78bfa'},
+    {pid:'010E',name:'Timing BTDC',unit:'°',min:-64,max:64,color:'#fbbf24'},
+  ],
+  'Temperature': [
+    {pid:'0105',name:'Coolant °C',unit:'°C',min:-40,max:215,color:'#f97316'},
+    {pid:'010F',name:'Intake Air °C',unit:'°C',min:-40,max:215,color:'#67e8f9'},
+    {pid:'015C',name:'Oil Temp °C',unit:'°C',min:-40,max:215,color:'#f59e0b'},
+  ],
+  'Electrical': [
+    {pid:'0142',name:'Battery V',unit:'V',min:10,max:16,color:'#3b82f6'},
+  ],
+};
+
+const PALETTE = ['#00d4ff','#34d399','#ef4444','#f5a623','#a78bfa','#f472b6','#fbbf24','#06b6d4','#f97316','#3b82f6','#84cc16','#e879f9'];
+
+// ─── State ────────────────────────────────────────────────────────────────────
+let sessionId='default', socket=null, streaming=false;
+let vin=null, dbSessionId=null, recordingId=null;
+let mode='live'; // live | paused | playback
+let series = [];   // [{pid,name,unit,min,max,color,axis:'L'|'R',buf:[{ts,v}]}]
+let buffer = [];   // master [{ts, data:{pid:{value,unit}}}]
+let recording=false, recBuffer=[];
+let windowSec=60, paletteIdx=0;
+let pbFrames=[], pbIdx=0, pbTimer=null;
+let compareRec=null;
+let hzCount=0;
+setInterval(()=>{document.getElementById('b-hz').textContent=hzCount;hzCount=0;},1000);
+
+// ─── Boot ─────────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded',()=>{
+  buildPidList();
+  loadRecordings();
+  autodetect();
+  initCanvas();
+  window.addEventListener('resize',()=>initCanvas());
+});
+
+async function autodetect(){
+  try{
+    const r=await fetch('/api/obd2/autodetect');const d=await r.json();
+    if(d.active_sessions?.length){
+      const s=d.active_sessions[0];sessionId=s.session_id;vin=s.vin||null;
+      dbSessionId=s.db_session_id||null;  // reuse existing DB session — don't create a duplicate
+      document.getElementById('ov-det-txt').textContent='♻️ Active session found — connecting...';
+      onConnected(s.protocol||'CAN');  // hide overlay + start socket immediately
+      return;
+    }
+    const b=d.obd2_candidates?.[0];
+    if(b){
+      document.getElementById('inp-addr').value=b.address;
+      document.getElementById('ov-det-txt').textContent='✅ Found: '+(b.name||b.address)+' — click Connect to start';
+    } else {
+      document.getElementById('ov-det-txt').textContent='No adapter found — enter address manually.';
+    }
+  }catch(e){document.getElementById('ov-det-txt').textContent='Error: '+e.message;}
+}
+
+async function doConnect(){
+  const btn=document.getElementById('go-btn');btn.disabled=true;btn.textContent='Connecting...';
+  try{
+    // Re-check for already-active session first — skips BT connect entirely
+    const ar=await fetch('/api/obd2/autodetect');const ad=await ar.json();
+    if(ad.active_sessions?.length){
+      const s=ad.active_sessions[0];sessionId=s.session_id;vin=s.vin||null;
+      onConnected(s.protocol||'CAN');
+      return;
+    }
+    const addr=document.getElementById('inp-addr').value.trim();
+    if(!addr){
+      document.getElementById('ov-err').textContent='❌ Bluetooth address required';
+      btn.disabled=false;btn.textContent='Connect & Graph';
+      return;
+    }
+    const mode2=document.getElementById('inp-mode').value;
+    const r=await fetch('/api/obd2/session/create',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({address:addr,mode:mode2,session_id:sessionId,port:1})});
+    const d=await r.json();if(!d.ok)throw new Error(d.error||'failed');
+    vin=d.vin||null;
+    onConnected(d.protocol);
+  }catch(e){document.getElementById('ov-err').textContent='❌ '+e.message;
+    btn.disabled=false;btn.textContent='Connect & Graph';}
+}
+
+function skipConnect(){
+  document.getElementById('overlay').style.display='none';
+  setMode('paused');
+}
+
+async function onConnected(protocol){
+  document.getElementById('overlay').style.display='none';
+  document.getElementById('conn-badge').textContent='● Connected';
+  document.getElementById('conn-badge').className='live';
+  if(vin){document.getElementById('vin-display').textContent='VIN: '+vin.slice(-6);
+    document.getElementById('vin-display').style.display='inline';}
+  // Only start a new DB session if we don't already have one from the OBD2 session
+  if(!dbSessionId){
+    try{
+      const r=await fetch('/api/db/sessions/start',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({vin,protocol,adapter:document.getElementById('inp-addr')?.value||''})});
+      const d=await r.json();if(d.ok)dbSessionId=d.session_id;
+    }catch(_){}
+  }
+  initSocket();
+  if(series.length>0)startStream();
+  setMode('live');
+}
+
+function initSocket(){
+  socket=io();
+  socket.on('obd2_data',msg=>{
+    if(msg.session_id!==sessionId||mode!=='live')return;
+    hzCount++;
+    const ts=Date.now()/1000;
+    buffer.push({ts,data:msg.data});
+    if(buffer.length>10000)buffer.shift();
+    if(recording)recBuffer.push({ts,data:msg.data});
+    series.forEach(s=>{
+      const v=msg.data[s.pid]?.value;
+      if(v!=null){s.buf.push({ts,v});if(s.buf.length>10000)s.buf.shift();}
+    });
+    updateSeriesValues();
+    draw();
+    document.getElementById('b-pts').textContent=buffer.length;
+    const dur=(buffer[buffer.length-1].ts-buffer[0].ts).toFixed(0);
+    document.getElementById('b-dur').textContent=dur+'s';
+  });
+  socket.on('connect',()=>{});
+}
+
+async function startStream(){
+  if(streaming)return;
+  const pids=[...new Set(series.map(s=>s.pid))];
+  if(!pids.length)return;
+  const r=await fetch('/api/obd2/stream/start',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({session_id:sessionId,pids,interval:0.5})});
+  const d=await r.json();if(d.ok)streaming=true;
+}
+
+// ─── PID Management ────────────────────────────────────────────────────────────
+function buildPidList(filter=''){
+  const list=document.getElementById('pid-list');list.innerHTML='';
+  const fl=filter.toLowerCase();
+  Object.entries(PID_LIB).forEach(([group,pids])=>{
+    const visible=pids.filter(p=>!fl||(p.name.toLowerCase().includes(fl)||p.pid.includes(fl)));
+    if(!visible.length)return;
+    const gt=document.createElement('div');gt.className='pid-group-title';gt.textContent=group;list.appendChild(gt);
+    visible.forEach(p=>{
+      const has=series.find(s=>s.pid===p.pid);
+      const row=document.createElement('div');row.className='pid-item'+(has?' added':'');
+      const color=has?has.color:p.color;
+      row.innerHTML=`<div class="pid-dot" style="background:${color}"></div>
+        <span class="pid-name">${p.name}</span>
+        <span class="pid-code">${p.pid}</span>
+        <button class="pid-add-btn${has?' remove':''}" onclick="togglePid('${p.pid}');event.stopPropagation()">${has?'−':'+'}
+        </button>`;
+      row.addEventListener('click',()=>togglePid(p.pid));
+      list.appendChild(row);
+    });
+  });
+}
+function filterPids(v){buildPidList(v);}
+
+function getPidInfo(pid){
+  for(const pids of Object.values(PID_LIB)){
+    const p=pids.find(x=>x.pid===pid);if(p)return p;
+  }return null;
+}
+
+function togglePid(pid){
+  const existing=series.findIndex(s=>s.pid===pid);
+  if(existing>=0){removeSeries(existing);return;}
+  const info=getPidInfo(pid);if(!info)return;
+  const color=info.color||PALETTE[paletteIdx++%PALETTE.length];
+  series.push({...info,color,axis:'L',buf:[]});
+  renderSeriesList();
+  buildPidList(document.getElementById('pid-search').value);
+  if(mode==='live')startStream();
+  showTab('series');
+}
+
+function removeSeries(idx){
+  series.splice(idx,1);
+  renderSeriesList();
+  buildPidList(document.getElementById('pid-search').value);
+  draw();
+}
+
+function renderSeriesList(){
+  const list=document.getElementById('series-list');
+  const noS=document.getElementById('no-series');
+  noS.style.display=series.length?'none':'block';
+  list.innerHTML='';
+  series.forEach((s,i)=>{
+    const row=document.createElement('div');row.className='series-row';
+    row.innerHTML=`<div class="series-swatch" style="background:${s.color}" onclick="pickColor(${i})"></div>
+      <span class="series-name" title="${s.pid}">${s.name}</span>
+      <span class="series-val" id="sv-${s.pid}" style="color:${s.color}">--</span>
+      <button class="series-axis${s.axis==='R'?' right':''}" onclick="toggleAxis(${i})">${s.axis}</button>
+      <button class="series-remove" onclick="removeSeries(${i})">✕</button>`;
+    list.appendChild(row);
+  });
+}
+
+function toggleAxis(i){series[i].axis=series[i].axis==='L'?'R':'L';renderSeriesList();draw();}
+function updateSeriesValues(){
+  series.forEach(s=>{
+    const el=document.getElementById('sv-'+s.pid);
+    if(!el)return;
+    const last=s.buf[s.buf.length-1];
+    el.textContent=last?last.v.toFixed(s.unit==='rpm'?0:2)+' '+s.unit:'--';
+  });
+}
+
+// ─── Recording ─────────────────────────────────────────────────────────────────
+function toggleRecord(){
+  if(!recording){
+    recording=true;recBuffer=[];
+    document.getElementById('btn-rec').classList.add('recording');
+    document.getElementById('btn-rec').textContent='⏹ Stop Rec';
+    document.getElementById('mode-badge').textContent='REC';
+    document.getElementById('mode-badge').className='mode-rec';
+  }else{
+    recording=false;
+    document.getElementById('btn-rec').classList.remove('recording');
+    document.getElementById('btn-rec').textContent='⏺ Record';
+    setModeBadge();
+    if(recBuffer.length>0)openSaveModal();
+  }
+}
+
+function openSaveModal(){
+  document.getElementById('save-modal').style.display='flex';
+  document.getElementById('save-label').value='Recording '+new Date().toLocaleTimeString();
+  document.getElementById('save-label').focus();
+}
+function closeSaveModal(){document.getElementById('save-modal').style.display='none';}
+
+async function confirmSave(){
+  const label=document.getElementById('save-label').value.trim()||'Recording';
+  const tag=document.getElementById('save-tag').value;
+  const notes=document.getElementById('save-notes').value.trim();
+  const mileage=parseInt(document.getElementById('save-mileage').value)||null;
+  closeSaveModal();
+  // Start recording in DB
+  try{
+    let sid=dbSessionId;
+    if(!sid){
+      const sr=await fetch('/api/db/sessions/start',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({vin,mileage})});
+      const sd=await sr.json();sid=sd.session_id;dbSessionId=sid;
+    } else if(mileage){
+      // update mileage on existing session
+    }
+    const pids=series.map(s=>s.pid);
+    const r=await fetch('/api/db/recordings/start',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sid,vin,label,tag,pids,notes})});
+    const d=await r.json();if(!d.ok)throw new Error(d.error);
+    const rid=d.recording_id;
+    // Bulk upload frames
+    const frames=recBuffer.map(f=>({ts:f.ts,data:f.data}));
+    await fetch(`/api/db/recordings/${rid}/frames`,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(frames)});
+    await fetch(`/api/db/recordings/${rid}/stop`,{method:'POST'});
+    loadRecordings();
+    showTab('recs');
+    recBuffer=[];
+  }catch(e){alert('Save failed: '+e.message);}
+}
+
+// ─── Playback ──────────────────────────────────────────────────────────────────
+function playRecording(rec){
+  fetch(`/api/db/recordings/${rec.id}/playback`).then(r=>r.json()).then(d=>{
+    if(!d.ok||!d.frames.length){alert('No data in recording.');return;}
+    pbFrames=d.frames;pbIdx=0;
+    series.forEach(s=>s.buf=[]);
+    buffer=[];
+    setMode('playback');
+    document.getElementById('pb-bar').style.display='block';
+    document.getElementById('pb-time').style.display='inline';
+    if(pbTimer)clearInterval(pbTimer);
+    let startTs=pbFrames[0].ts;
+    let endTs=pbFrames[pbFrames.length-1].ts;
+    let i=0;
+    pbTimer=setInterval(()=>{
+      if(i>=pbFrames.length){clearInterval(pbTimer);return;}
+      const frame=pbFrames[i++];
+      buffer.push(frame);
+      series.forEach(s=>{const v=frame.data[s.pid]?.value;if(v!=null)s.buf.push({ts:frame.ts,v});});
+      const pct=((frame.ts-startTs)/(endTs-startTs)*100).toFixed(1);
+      document.getElementById('pb-fill').style.width=pct+'%';
+      const elapsed=(frame.ts-startTs).toFixed(0);
+      const total=(endTs-startTs).toFixed(0);
+      document.getElementById('pb-time').textContent=elapsed+'s / '+total+'s';
+      updateSeriesValues();
+      draw();
+    },50);
+  });
+}
+
+function pbSeek(e){
+  if(!pbFrames.length)return;
+  const bar=document.getElementById('pb-bar');
+  const pct=e.offsetX/bar.offsetWidth;
+  const startTs=pbFrames[0].ts,endTs=pbFrames[pbFrames.length-1].ts;
+  const targetTs=startTs+(endTs-startTs)*pct;
+  pbIdx=pbFrames.findIndex(f=>f.ts>=targetTs);if(pbIdx<0)pbIdx=0;
+  buffer=pbFrames.slice(0,pbIdx);
+  series.forEach(s=>{s.buf=buffer.map(f=>({ts:f.ts,v:f.data[s.pid]?.value})).filter(x=>x.v!=null);});
+  draw();
+}
+
+function toggleCompare(){
+  const btn=document.getElementById('btn-compare');
+  if(compareRec){compareRec=null;btn.textContent='Compare: OFF';}
+  else{btn.textContent='Compare: Select recording from list';}
+  draw();
+}
+
+// ─── Mode management ──────────────────────────────────────────────────────────
+function setMode(m){
+  mode=m;setModeBadge();
+  document.getElementById('btn-live').classList.toggle('active',m==='live');
+  document.getElementById('btn-pause').classList.toggle('active',m==='paused');
+  if(m!=='playback'){
+    if(pbTimer){clearInterval(pbTimer);pbTimer=null;}
+    document.getElementById('pb-bar').style.display='none';
+    document.getElementById('pb-time').style.display='none';
+  }
+}
+function setModeLive(){setMode('live');if(series.length&&!streaming)startStream();}
+function setModePaused(){setMode('paused');}
+function setModeBadge(){
+  const b=document.getElementById('mode-badge');
+  if(mode==='live'){b.textContent='LIVE';b.className='mode-badge mode-live';}
+  else if(mode==='playback'){b.textContent='PLAY';b.className='mode-badge mode-play';}
+  else{b.textContent='PAUSED';b.className='mode-badge mode-live';b.style.opacity='.5';}
+}
+function setWindow(v){windowSec=parseInt(v)||0;draw();}
+
+// ─── Export ────────────────────────────────────────────────────────────────────
+function exportCSV(){
+  if(!buffer.length){alert('No data to export.');return;}
+  const pids=series.map(s=>s.pid);
+  const headers=['timestamp',...series.map(s=>s.name+' ('+s.pid+')')];
+  const rows=buffer.map(f=>[
+    new Date(f.ts*1000).toISOString(),
+    ...pids.map(p=>{const v=f.data[p]?.value;return v!=null?v:''})
+  ].join(','));
+  const csv=[headers.join(','),...rows].join('\n');
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+  a.download='bluetunth_graph_'+new Date().toISOString().slice(0,16).replace(':','-')+'.csv';
+  a.click();
+}
+
+function clearBuffer(){buffer=[];series.forEach(s=>s.buf=[]);draw();}
+
+// ─── Recordings List ─────────────────────────────────────────────────────────
+async function loadRecordings(){
+  try{
+    const r=await fetch('/api/db/recordings'+(vin?'?vin='+vin:''));
+    const d=await r.json();
+    renderRecordings(d.recordings||[]);
+  }catch(e){document.getElementById('recs-list').innerHTML='<div style="font-size:.75rem;color:var(--red);padding:10px">Failed to load recordings.</div>';}
+}
+
+function renderRecordings(recs,filter=''){
+  const list=document.getElementById('recs-list');
+  const fl=filter.toLowerCase();
+  const filtered=fl?recs.filter(r=>(r.label||'').toLowerCase().includes(fl)||(r.tag||'').includes(fl)):recs;
+  if(!filtered.length){list.innerHTML='<div style="font-size:.75rem;color:var(--text2);padding:12px 4px">No recordings yet.</div>';return;}
+  list.innerHTML='';
+  const TAG_COLORS={'before':'#ef4444','after':'#34d399','baseline':'#3b82f6','test':'#f5a623','idle':'#a78bfa','highway':'#06b6d4','wot':'#f472b6'};
+  filtered.forEach(rec=>{
+    const row=document.createElement('div');row.className='rec-item';
+    const tc=TAG_COLORS[rec.tag]||'#64748b';
+    const tagHtml=rec.tag?`<span class="rec-tag" style="border-color:${tc};color:${tc}">${rec.tag}</span>`:'';
+    const date=rec.started_at?new Date(rec.started_at+'Z').toLocaleString():'';
+    row.innerHTML=`<div class="rec-label">${rec.label||'Recording #'+rec.id}</div>
+      <div class="rec-meta">${tagHtml}${date} · ${rec.frame_count||0} pts${rec.mileage?' · '+rec.mileage+' km':''}</div>
+      <div class="rec-actions">
+        <button class="ra" onclick='loadAndPlay(${JSON.stringify(rec)})'>▶ Play</button>
+        <button class="ra" onclick='loadToGraph(${JSON.stringify(rec)})'>📈 Load</button>
+        <button class="ra compare" onclick='setCompare(${JSON.stringify(rec)})'>Compare</button>
+        <button class="ra del" onclick="deleteRec(${rec.id},this)">🗑</button>
+      </div>`;
+    list.appendChild(row);
+  });
+  window._allRecs=recs;
+}
+
+function filterRecs(v){if(window._allRecs)renderRecordings(window._allRecs,v);}
+
+function loadAndPlay(rec){
+  // Load pids from recording into series if not already there
+  const pids=JSON.parse(rec.pids||'[]');
+  pids.forEach(pid=>{if(!series.find(s=>s.pid===pid))togglePid(pid);});
+  playRecording(rec);
+  showTab('series');
+}
+
+async function loadToGraph(rec){
+  const d=await fetch(`/api/db/recordings/${rec.id}/playback`).then(r=>r.json());
+  if(!d.ok)return;
+  const pids=JSON.parse(rec.pids||'[]');
+  pids.forEach(pid=>{if(!series.find(s=>s.pid===pid))togglePid(pid);});
+  // Load into buffer and series bufs
+  d.frames.forEach(f=>{
+    buffer.push(f);
+    series.forEach(s=>{const v=f.data[s.pid]?.value;if(v!=null)s.buf.push({ts:f.ts,v});});
+  });
+  setMode('paused');draw();
+}
+
+function setCompare(rec){
+  compareRec=rec;
+  document.getElementById('btn-compare').style.display='inline-block';
+  document.getElementById('sep-compare').style.display='inline-block';
+  document.getElementById('btn-compare').textContent='⊕ Compare: '+rec.label;
+  fetch(`/api/db/recordings/${rec.id}/playback`).then(r=>r.json()).then(d=>{
+    if(d.ok)compareRec._frames=d.frames;
+    draw();
+  });
+}
+
+async function deleteRec(id,btn){
+  if(!confirm('Delete this recording?'))return;
+  await fetch(`/api/db/recordings/${id}`,{method:'DELETE'});
+  loadRecordings();
+}
+
+// ─── Canvas / Drawing ──────────────────────────────────────────────────────────
+let canvasW=0,canvasH=0;
+const CANVAS=()=>document.getElementById('chart-canvas');
+const XCANVAS=()=>document.getElementById('xaxis-canvas');
+
+function initCanvas(){
+  const wrap=document.getElementById('chart-wrap');
+  const cv=CANVAS(),xc=XCANVAS();
+  canvasW=wrap.offsetWidth;canvasH=wrap.offsetHeight;
+  cv.width=canvasW;cv.height=canvasH;
+  xc.width=canvasW;xc.height=24;
+  draw();
+}
+
+function redraw(){draw();}
+
+function draw(){
+  const cv=CANVAS();const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,canvasW,canvasH);
+  if(!series.length||!buffer.length){
+    ctx.fillStyle='rgba(100,116,139,.3)';ctx.font='14px -apple-system,sans-serif';
+    ctx.textAlign='center';ctx.fillText('Add PIDs from the sidebar to begin graphing',canvasW/2,canvasH/2);
+    return;
+  }
+  const now=buffer[buffer.length-1].ts;
+  const winStart=windowSec>0?now-windowSec:buffer[0].ts;
+  const visBuffer=buffer.filter(f=>f.ts>=winStart);
+  if(!visBuffer.length)return;
+  const tMin=visBuffer[0].ts,tMax=visBuffer[visBuffer.length-1].ts;
+  const tRange=Math.max(tMax-tMin,1);
+  const PAD={l:52,r:series.some(s=>s.axis==='R')?52:10,t:16,b:12};
+  const W=canvasW-PAD.l-PAD.r,H=canvasH-PAD.t-PAD.b;
+
+  // Grid
+  ctx.strokeStyle='rgba(26,40,64,.7)';ctx.lineWidth=1;
+  for(let i=1;i<5;i++){
+    ctx.beginPath();ctx.moveTo(PAD.l,PAD.t+i*H/5);ctx.lineTo(PAD.l+W,PAD.t+i*H/5);ctx.stroke();
+  }
+  ctx.strokeStyle='rgba(26,40,64,.4)';
+  for(let i=1;i<5;i++){
+    ctx.beginPath();ctx.moveTo(PAD.l+i*W/5,PAD.t);ctx.lineTo(PAD.l+i*W/5,PAD.t+H);ctx.stroke();
+  }
+
+  const normalize=document.getElementById('normalize').checked;
+
+  // Compute axis ranges
+  const lSeries=series.filter(s=>s.axis==='L');
+  const rSeries=series.filter(s=>s.axis==='R');
+  const axisRange=(arr)=>{
+    let mn=Infinity,mx=-Infinity;
+    arr.forEach(s=>{const vb=s.buf.filter(p=>p.ts>=winStart);
+      if(!vb.length)return;
+      const vs=vb.map(p=>p.v);
+      mn=Math.min(mn,...vs);mx=Math.max(mx,...vs);
+    });
+    if(mn===Infinity)return null;
+    const pad=(mx-mn)*0.1||1;
+    return{min:mn-pad,max:mx+pad};
+  };
+  const lRange=normalize?{min:0,max:1}:axisRange(lSeries);
+  const rRange=normalize?{min:0,max:1}:axisRange(rSeries);
+
+  // Draw compare overlay (dashed, 50% alpha)
+  if(compareRec?._frames){
+    const cf=compareRec._frames;
+    const ctMin=cf[0]?.ts||0,ctRange=Math.max((cf[cf.length-1]?.ts||0)-ctMin,1);
+    series.forEach(s=>{
+      const cVals=cf.map(f=>({ts:f.ts,v:f.data[s.pid]?.value})).filter(x=>x.v!=null);
+      if(!cVals.length)return;
+      const rng=(s.axis==='R'?rRange:lRange)||{min:0,max:100};
+      ctx.setLineDash([6,4]);ctx.strokeStyle=s.color+'88';ctx.lineWidth=1.5;ctx.beginPath();
+      cVals.forEach((p,i)=>{
+        const x=PAD.l+((p.ts-ctMin)/ctRange)*W;
+        const nv=normalize?(p.v-rng.min)/(rng.max-rng.min):p.v;
+        const y=PAD.t+H-(nv-rng.min)/(rng.max-rng.min)*H;
+        i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      });
+      ctx.stroke();ctx.setLineDash([]);
+    });
+  }
+
+  // Draw series lines
+  series.forEach(s=>{
+    const rng=(s.axis==='R'?rRange:lRange)||{min:0,max:100};
+    const vb=s.buf.filter(p=>p.ts>=winStart);if(!vb.length)return;
+    ctx.strokeStyle=s.color;ctx.lineWidth=2;ctx.setLineDash([]);ctx.beginPath();
+    vb.forEach((p,i)=>{
+      const x=PAD.l+((p.ts-tMin)/tRange)*W;
+      const nv=normalize?(p.v-rng.min)/(rng.max-rng.min):p.v;
+      const y=PAD.t+H-Math.max(0,Math.min(1,(nv-rng.min)/(rng.max-rng.min)))*H;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  });
+
+  // Y axis labels
+  if(lRange){
+    ctx.fillStyle='rgba(100,116,139,.9)';ctx.font='10px monospace';ctx.textAlign='right';
+    for(let i=0;i<=4;i++){
+      const v=lRange.min+(lRange.max-lRange.min)*(1-i/4);
+      const y=PAD.t+i*H/4;
+      ctx.fillText(v.toFixed(v>100?0:1),PAD.l-4,y+3);
+    }
+  }
+  if(rRange&&rSeries.length){
+    ctx.fillStyle='rgba(245,166,35,.8)';ctx.font='10px monospace';ctx.textAlign='left';
+    for(let i=0;i<=4;i++){
+      const v=rRange.min+(rRange.max-rRange.min)*(1-i/4);
+      const y=PAD.t+i*H/4;
+      ctx.fillText(v.toFixed(v>100?0:1),PAD.l+W+4,y+3);
+    }
+  }
+
+  // X axis
+  drawXAxis(tMin,tMax);
+}
+
+function drawXAxis(tMin,tMax){
+  const xc=XCANVAS();const ctx=xc.getContext('2d');
+  ctx.clearRect(0,0,canvasW,24);
+  const PAD={l:52,r:series.some(s=>s.axis==='R')?52:10};
+  const W=canvasW-PAD.l-PAD.r,tRange=Math.max(tMax-tMin,1);
+  ctx.fillStyle='rgba(100,116,139,.7)';ctx.font='10px monospace';ctx.textAlign='center';
+  const ticks=6;
+  for(let i=0;i<=ticks;i++){
+    const t=tMin+tRange*(i/ticks);
+    const x=PAD.l+(t-tMin)/tRange*W;
+    const rel=t-tMin;
+    const label=rel<60?rel.toFixed(0)+'s':(rel/60).toFixed(1)+'m';
+    ctx.fillText(label,x,14);
+  }
+}
+
+// ─── Mouse crosshair ──────────────────────────────────────────────────────────
+CANVAS().addEventListener&&setTimeout(()=>{
+  CANVAS().addEventListener('mousemove',e=>{
+    if(!buffer.length||!series.length)return;
+    const rect=CANVAS().getBoundingClientRect();
+    const mx=e.clientX-rect.left;
+    const now=buffer[buffer.length-1].ts;
+    const winStart=windowSec>0?now-windowSec:buffer[0].ts;
+    const vb=buffer.filter(f=>f.ts>=winStart);if(!vb.length)return;
+    const tMin=vb[0].ts,tMax=vb[vb.length-1].ts;
+    const PAD_L=52,PAD_R=series.some(s=>s.axis==='R')?52:10;
+    const W=canvasW-PAD_L-PAD_R;
+    const pct=(mx-PAD_L)/W;if(pct<0||pct>1)return;
+    const targetTs=tMin+(tMax-tMin)*pct;
+    // Find nearest buffer frame
+    let nearest=vb[0];
+    let minD=Math.abs(nearest.ts-targetTs);
+    vb.forEach(f=>{const d=Math.abs(f.ts-targetTs);if(d<minD){minD=d;nearest=f;}});
+    // Build tooltip
+    const tt=document.getElementById('crosshair-tooltip');
+    let rows=series.map(s=>{
+      const v=nearest.data[s.pid]?.value;
+      if(v==null)return'';
+      return`<div class="ct-row"><span class="ct-label" style="color:${s.color}">${s.name}</span>
+        <span class="ct-val" style="color:${s.color}">${v.toFixed(s.unit==='rpm'?0:2)} ${s.unit}</span></div>`;
+    }).join('');
+    const ts=new Date(nearest.ts*1000).toLocaleTimeString();
+    tt.innerHTML=rows+`<div class="ct-ts">${ts} (+${(nearest.ts-tMin).toFixed(1)}s)</div>`;
+    tt.style.display='block';
+    const tx=Math.min(mx+12,canvasW-160);const ty=Math.max(e.clientY-rect.top-40,4);
+    tt.style.left=tx+'px';tt.style.top=ty+'px';
+  });
+  CANVAS().addEventListener('mouseleave',()=>{document.getElementById('crosshair-tooltip').style.display='none';});
+},500);
+
+// ─── Tab management ────────────────────────────────────────────────────────────
+function showTab(id){
+  document.querySelectorAll('.stab').forEach((t,i)=>{t.classList.toggle('active',['pids','series','recs'][i]===id);});
+  document.querySelectorAll('.spanel').forEach(p=>{p.classList.toggle('active',p.id==='tab-'+id);});
+  if(id==='recs')loadRecordings();
+}
+
+function pickColor(i){
+  const color=PALETTE[Math.floor(Math.random()*PALETTE.length)];
+  series[i].color=color;renderSeriesList();buildPidList();draw();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth — Diagnostics Hub</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;
+  --border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;
+  --purple:#a78bfa;--yellow:#fbbf24;--blue:#3b82f6;--pink:#f472b6;
+}
+html,body{background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif;min-height:100vh}
+
+/* ── Hero banner ── */
+#hero{
+  background:linear-gradient(135deg,#06101e 0%,#0d1a38 40%,#12103a 100%);
+  border-bottom:1px solid var(--border);
+  padding:36px 32px 28px;
+  display:flex;align-items:center;gap:24px;
+}
+#hero img{width:96px;height:96px;object-fit:contain;filter:drop-shadow(0 0 22px rgba(0,212,255,.5))}
+#hero-text h1{font-size:1.8rem;font-weight:900;letter-spacing:-.5px}
+#hero-text h1 .bt{color:var(--cyan)}
+#hero-text p{color:var(--text2);font-size:.9rem;margin-top:4px;max-width:560px}
+#hero-text .pill{display:inline-block;font-size:.68rem;padding:2px 9px;border-radius:20px;margin-right:6px;margin-top:8px;border:1px solid}
+.pill-green{color:var(--green);border-color:var(--green);background:rgba(52,211,153,.08)}
+.pill-orange{color:var(--orange);border-color:var(--orange);background:rgba(245,166,35,.08)}
+.pill-purple{color:var(--purple);border-color:var(--purple);background:rgba(167,139,250,.08)}
+
+/* ── Main layout ── */
+main{max-width:1400px;margin:0 auto;padding:28px 24px}
+h2.section-title{font-size:.7rem;text-transform:uppercase;letter-spacing:1.2px;color:var(--text2);margin-bottom:16px;padding-left:2px}
+
+/* ── Card grid ── */
+.diag-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
+  gap:16px;
+  margin-bottom:40px;
+}
+
+/* ── Diag card ── */
+.diag-card{
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:20px;
+  display:flex;flex-direction:column;gap:12px;
+  transition:border-color .25s,box-shadow .25s,transform .15s;
+  cursor:pointer;
+  text-decoration:none;color:inherit;
+  position:relative;overflow:hidden;
+}
+.diag-card::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(circle at 20% 20%,rgba(0,212,255,.04),transparent 60%);
+  pointer-events:none;
+}
+.diag-card:hover{
+  border-color:var(--accent,var(--cyan));
+  box-shadow:0 0 24px var(--glow,rgba(0,212,255,.12));
+  transform:translateY(-2px);
+}
+.diag-card.coming{opacity:.55;cursor:default;pointer-events:none}
+
+.card-header{display:flex;align-items:flex-start;gap:14px}
+.card-icon{
+  width:46px;height:46px;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;font-size:1.4rem;
+  flex-shrink:0;border:1px solid;
+}
+.card-meta{flex:1}
+.card-title{font-size:1rem;font-weight:700;line-height:1.2}
+.card-subtitle{font-size:.72rem;color:var(--text2);margin-top:3px}
+
+.card-desc{font-size:.78rem;color:var(--text3);line-height:1.55}
+
+.card-pids{display:flex;flex-wrap:wrap;gap:5px}
+.pid-tag{
+  font-size:.63rem;font-family:monospace;
+  padding:2px 6px;border-radius:4px;
+  background:var(--bg3);border:1px solid var(--border);color:var(--text2);
+}
+
+.card-footer{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:4px}
+.severity-badge{font-size:.65rem;font-weight:700;padding:3px 8px;border-radius:20px;border:1px solid}
+.sev-high{color:var(--red);border-color:var(--red);background:rgba(255,59,48,.08)}
+.sev-med{color:var(--orange);border-color:var(--orange);background:rgba(245,166,35,.08)}
+.sev-low{color:var(--green);border-color:var(--green);background:rgba(52,211,153,.08)}
+.launch-btn{
+  font-size:.75rem;font-weight:700;padding:5px 14px;border-radius:7px;
+  border:none;cursor:pointer;transition:opacity .2s;
+  background:var(--accent,var(--cyan));color:#000;
+}
+.launch-btn:hover{opacity:.85}
+.coming-tag{font-size:.68rem;color:var(--text2);border:1px solid var(--border);
+  padding:3px 8px;border-radius:10px}
+
+/* ── Info strip ── */
+.info-strip{
+  background:var(--bg2);border:1px solid var(--border);border-radius:10px;
+  padding:16px 20px;display:flex;gap:24px;flex-wrap:wrap;margin-bottom:28px;
+  font-size:.78rem;color:var(--text2);
+}
+.info-strip strong{color:var(--text);display:block;font-size:.7rem;margin-bottom:3px;
+  text-transform:uppercase;letter-spacing:.5px}
+</style>
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+
+<div id="hero">
+  <img src="/static/logo.png" alt="BlueTunth">
+  <div id="hero-text">
+    <h1><span class="bt">Blue</span>Tunth Diagnostics</h1>
+    <p>Guided live-data diagnostic procedures. Connect your OBD2 adapter, pick a test, and drive — BlueTunth streams real-time sensor data and tells you exactly what the numbers mean.</p>
+    <span class="pill pill-green">✓ Live OBD2 Stream</span>
+    <span class="pill pill-orange">⚡ Real-Time Analysis</span>
+    <span class="pill pill-purple">🤖 AI-Assisted</span>
+  </div>
+</div>
+
+<main>
+
+  <div class="info-strip" id="session-strip">
+    <div><strong>Session</strong><span id="si-session">None</span></div>
+    <div><strong>Protocol</strong><span id="si-proto">—</span></div>
+    <div><strong>Vehicle</strong><span id="si-vin">—</span></div>
+    <div><strong>Status</strong><span id="si-status" style="color:var(--orange)">Not connected</span></div>
+    <div style="margin-left:auto;align-self:center">
+      <a href="/obd2" style="font-size:.75rem;padding:5px 14px;border-radius:7px;background:var(--cyan);
+        color:#000;text-decoration:none;font-weight:700">+ Connect Adapter</a>
+    </div>
+  </div>
+
+  <h2 class="section-title">🔁 Automated Sweep</h2>
+  <a href="/sweep" style="display:flex;align-items:center;gap:20px;background:linear-gradient(135deg,#060a14,#0d1a30,#110c2e);
+    border:1px solid var(--cyan);border-radius:14px;padding:22px 28px;margin-bottom:32px;text-decoration:none;color:inherit;
+    transition:box-shadow .25s;box-shadow:0 0 30px rgba(0,212,255,.08)"
+    onmouseover="this.style.boxShadow='0 0 40px rgba(0,212,255,.2)'" onmouseout="this.style.boxShadow='0 0 30px rgba(0,212,255,.08)'">
+    <div style="font-size:2.8rem;flex-shrink:0">🔁</div>
+    <div style="flex:1">
+      <div style="font-size:1.05rem;font-weight:800;color:var(--cyan)">Full Diagnostic Sweep</div>
+      <div style="font-size:.8rem;color:var(--text2);margin-top:4px;max-width:600px">Run all 10 diagnostic tests automatically in sequence. Produces a scored health report across every major vehicle system — exhaust, catalytic converter, O2 sensors, vacuum integrity, MAF, thermostat, ignition, charging, fuel economy, and performance.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <span class="pill pill-green">✓ 10 Tests</span>
+        <span class="pill pill-orange">⚡ ~5 Minutes</span>
+        <span class="pill pill-purple">📊 Full Health Report</span>
+      </div>
+    </div>
+    <div style="padding:10px 22px;background:var(--cyan);color:#000;border-radius:9px;font-weight:800;font-size:.9rem;flex-shrink:0">Start Sweep →</div>
+  </a>
+
+  <h2 class="section-title">🔴 Fuel & Emissions Diagnostics</h2>
+  <div class="diag-grid">
+
+    <!-- 1. Exhaust Leak -->
+    <a href="/diagnose" class="diag-card" style="--accent:#ef4444;--glow:rgba(239,68,68,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(239,68,68,.1);border-color:#ef4444;color:#ef4444">💨</div>
+        <div class="card-meta">
+          <div class="card-title">Pre-Cat Exhaust Leak</div>
+          <div class="card-subtitle">Fuel trim + O2 sensor analysis</div>
+        </div>
+      </div>
+      <div class="card-desc">Detects exhaust leaks upstream of the oxygen sensor. An air leak before the O2 sensor causes the ECU to run rich, pushing STFT and LTFT positive. Monitors O2 swing, fuel trim trend, and computes leak probability score.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0106 STFT</span><span class="pid-tag">0107 LTFT</span>
+        <span class="pid-tag">0114 O2 B1S1</span><span class="pid-tag">0115 O2 B1S2</span>
+        <span class="pid-tag">010C RPM</span><span class="pid-tag">0110 MAF</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-high">HIGH SEVERITY</span>
+        <button class="launch-btn" style="background:#ef4444">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 2. Catalytic Converter -->
+    <a href="/diagnose/catalyst" class="diag-card" style="--accent:#f5a623;--glow:rgba(245,166,35,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(245,166,35,.1);border-color:#f5a623;color:#f5a623">♻️</div>
+        <div class="card-meta">
+          <div class="card-title">Catalytic Converter Health</div>
+          <div class="card-subtitle">O2 switching efficiency test</div>
+        </div>
+      </div>
+      <div class="card-desc">Compares upstream vs downstream O2 sensor switching frequency. A healthy cat causes the downstream sensor to switch slowly (~0.1 Hz) while upstream switches fast. A failing cat shows downstream mimicking upstream.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0114 O2 B1S1</span><span class="pid-tag">0115 O2 B1S2</span>
+        <span class="pid-tag">0105 Coolant</span><span class="pid-tag">010C RPM</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-high">HIGH SEVERITY</span>
+        <button class="launch-btn" style="background:#f5a623;color:#000">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 3. O2 Sensor -->
+    <a href="/diagnose/o2sensor" class="diag-card" style="--accent:#a78bfa;--glow:rgba(167,139,250,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(167,139,250,.1);border-color:#a78bfa;color:#a78bfa">⚗️</div>
+        <div class="card-meta">
+          <div class="card-title">O2 Sensor Response Test</div>
+          <div class="card-subtitle">Sensor speed, range &amp; bias check</div>
+        </div>
+      </div>
+      <div class="card-desc">Tests both bank O2 sensors for correct voltage swing (0.1–0.9V), switching speed, and response to deliberate rich/lean conditions. Identifies lazy sensors, biased sensors, and complete failures before they set a DTC.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0114 O2 B1S1</span><span class="pid-tag">0115 O2 B1S2</span>
+        <span class="pid-tag">0118 O2 B2S1</span><span class="pid-tag">0119 O2 B2S2</span>
+        <span class="pid-tag">0106 STFT</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-med">MEDIUM SEVERITY</span>
+        <button class="launch-btn" style="background:#a78bfa">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 4. Vacuum Leak -->
+    <a href="/diagnose/vacuum" class="diag-card" style="--accent:#34d399;--glow:rgba(52,211,153,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(52,211,153,.1);border-color:#34d399;color:#34d399">🌀</div>
+        <div class="card-meta">
+          <div class="card-title">Vacuum / Intake Leak</div>
+          <div class="card-subtitle">MAP vs MAF cross-check + idle stability</div>
+        </div>
+      </div>
+      <div class="card-desc">Identifies unmetered air entering after the MAF. Watches MAF vs MAP correlation, fuel trims at idle vs cruise, idle RPM hunting, and throttle position at idle. Elevated STFT with low MAF and high MAP = vacuum leak signature.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0106 STFT</span><span class="pid-tag">0107 LTFT</span>
+        <span class="pid-tag">0110 MAF</span><span class="pid-tag">010B MAP</span>
+        <span class="pid-tag">010C RPM</span><span class="pid-tag">0111 TPS</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-med">MEDIUM SEVERITY</span>
+        <button class="launch-btn" style="background:#34d399;color:#000">Launch →</button>
+      </div>
+    </a>
+
+  </div>
+
+  <h2 class="section-title">🔧 Engine & Mechanical Diagnostics</h2>
+  <div class="diag-grid">
+
+    <!-- 5. MAF Sensor -->
+    <a href="/diagnose/maf" class="diag-card" style="--accent:#06b6d4;--glow:rgba(6,182,212,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(6,182,212,.1);border-color:#06b6d4;color:#06b6d4">💨</div>
+        <div class="card-meta">
+          <div class="card-title">MAF Sensor Test</div>
+          <div class="card-subtitle">Airflow vs RPM correlation</div>
+        </div>
+      </div>
+      <div class="card-desc">Compares measured MAF airflow to expected values at each RPM range. A dirty or failing MAF reads low, causing rich fueling or poor performance. Plots live MAF vs RPM and computes deviation from expected at idle, cruise, and WOT.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0110 MAF</span><span class="pid-tag">010C RPM</span>
+        <span class="pid-tag">0104 Load</span><span class="pid-tag">010B MAP</span>
+        <span class="pid-tag">0106 STFT</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-med">MEDIUM SEVERITY</span>
+        <button class="launch-btn" style="background:#06b6d4;color:#000">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 6. Thermostat / Coolant -->
+    <a href="/diagnose/thermostat" class="diag-card" style="--accent:#f97316;--glow:rgba(249,115,22,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(249,115,22,.1);border-color:#f97316;color:#f97316">🌡️</div>
+        <div class="card-meta">
+          <div class="card-title">Thermostat &amp; Cooling System</div>
+          <div class="card-subtitle">Warm-up rate + temp stability</div>
+        </div>
+      </div>
+      <div class="card-desc">Monitors coolant temperature warm-up curve and operating stability. A stuck-open thermostat shows a slow/flat warm-up curve that never reaches operating temp. A stuck-closed one causes rapid overheating. Also watches for fan activation and temp drops at highway speed.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0105 Coolant</span><span class="pid-tag">015C Oil Temp</span>
+        <span class="pid-tag">010F IAT</span><span class="pid-tag">010C RPM</span>
+        <span class="pid-tag">010D Speed</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-high">HIGH SEVERITY</span>
+        <button class="launch-btn" style="background:#f97316">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 7. Ignition / Timing -->
+    <a href="/diagnose/ignition" class="diag-card" style="--accent:#fbbf24;--glow:rgba(251,191,36,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(251,191,36,.1);border-color:#fbbf24;color:#fbbf24">⚡</div>
+        <div class="card-meta">
+          <div class="card-title">Ignition &amp; Timing Health</div>
+          <div class="card-subtitle">Knock, timing retard &amp; misfire detection</div>
+        </div>
+      </div>
+      <div class="card-desc">Watches ignition timing advance for unexpected retard that indicates the ECU is compensating for knock. Cross-references timing with RPM, load, and coolant temp to identify detonation conditions. Includes misfire monitor status if supported.</div>
+      <div class="card-pids">
+        <span class="pid-tag">010E Timing</span><span class="pid-tag">010C RPM</span>
+        <span class="pid-tag">0104 Load</span><span class="pid-tag">0105 Coolant</span>
+        <span class="pid-tag">010F IAT</span><span class="pid-tag">0101 Misfire</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-high">HIGH SEVERITY</span>
+        <button class="launch-btn" style="background:#fbbf24;color:#000">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 8. Battery & Charging -->
+    <a href="/diagnose/charging" class="diag-card" style="--accent:#3b82f6;--glow:rgba(59,130,246,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(59,130,246,.1);border-color:#3b82f6;color:#3b82f6">🔋</div>
+        <div class="card-meta">
+          <div class="card-title">Battery &amp; Charging System</div>
+          <div class="card-subtitle">Alternator output + voltage droop</div>
+        </div>
+      </div>
+      <div class="card-desc">Tests the full charging system: cranking voltage droop, alternator regulation at idle vs load, voltage ripple indicating failing diodes, and battery drain. Tracks voltage vs RPM and load to catch a failing alternator before it leaves you stranded.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0142 Battery V</span><span class="pid-tag">010C RPM</span>
+        <span class="pid-tag">0104 Load</span><span class="pid-tag">0111 TPS</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-med">MEDIUM SEVERITY</span>
+        <button class="launch-btn" style="background:#3b82f6">Launch →</button>
+      </div>
+    </a>
+
+  </div>
+
+  <h2 class="section-title">📊 Performance & Efficiency</h2>
+  <div class="diag-grid">
+
+    <!-- 9. Fuel Economy -->
+    <a href="/diagnose/economy" class="diag-card" style="--accent:#34d399;--glow:rgba(52,211,153,.12)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(52,211,153,.1);border-color:#34d399;color:#34d399">⛽</div>
+        <div class="card-meta">
+          <div class="card-title">Fuel Economy &amp; Efficiency</div>
+          <div class="card-subtitle">Instantaneous + trip L/100km</div>
+        </div>
+      </div>
+      <div class="card-desc">Calculates real-time and trip-average fuel economy from MAF airflow and vehicle speed using the stoichiometric method. No fuel rate PID required. Shows instantaneous MPG/L per 100km, idle fuel burn rate, and efficiency trends vs speed and load.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0110 MAF</span><span class="pid-tag">010D Speed</span>
+        <span class="pid-tag">010C RPM</span><span class="pid-tag">0104 Load</span>
+        <span class="pid-tag">015E Fuel Rate</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-low">INFORMATIONAL</span>
+        <button class="launch-btn" style="background:#34d399;color:#000">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 10. Performance Run -->
+    <a href="/diagnose/performance" class="diag-card" style="--accent:#f472b6;--glow:rgba(244,114,182,.12)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(244,114,182,.1);border-color:#f472b6;color:#f472b6">🏁</div>
+        <div class="card-meta">
+          <div class="card-title">Performance &amp; Acceleration</div>
+          <div class="card-subtitle">0-100 timer + power band analysis</div>
+        </div>
+      </div>
+      <div class="card-desc">Records 0-100 km/h time, 0-60 mph time, and mid-range acceleration. Analyzes engine load and throttle response across the RPM band to identify flat spots, lean conditions at WOT, or timing retard under full load. Auto-triggered on hard acceleration.</div>
+      <div class="card-pids">
+        <span class="pid-tag">010C RPM</span><span class="pid-tag">010D Speed</span>
+        <span class="pid-tag">0111 TPS</span><span class="pid-tag">0104 Load</span>
+        <span class="pid-tag">010E Timing</span><span class="pid-tag">0106 STFT</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-low">INFORMATIONAL</span>
+        <button class="launch-btn" style="background:#f472b6">Launch →</button>
+      </div>
+    </a>
+
+    <!-- 11. Toyota 2AZ-FE Rich Fuel Trim — Electrical -->
+    <a href="/diagnose/toyota-2azfe-rich" class="diag-card" style="--accent:#fcd34d;--glow:rgba(252,211,77,.15)">
+      <div class="card-header">
+        <div class="card-icon" style="background:rgba(252,211,77,.1);border-color:#fcd34d;color:#fcd34d">⚡</div>
+        <div class="card-meta">
+          <div class="card-title">Toyota 2AZ-FE · Rich / Electrical</div>
+          <div class="card-subtitle">2006 Camry/RAV4 — Water Intrusion &amp; Bad Grounds</div>
+        </div>
+      </div>
+      <div class="card-desc">Purpose-built for the 2006 Toyota 2.4L 2AZ-FE rich fuel trim condition caused by water in engine harness, corroded ECT/MAF/O2 connectors, or bad block/chassis ground straps. Scores electrical vs mechanical probability, generates an ordered test plan, and provides Ollama AI diagnosis narrative.</div>
+      <div class="card-pids">
+        <span class="pid-tag">0106 STFT</span><span class="pid-tag">0107 LTFT</span>
+        <span class="pid-tag">0110 MAF</span><span class="pid-tag">0105 ECT</span>
+        <span class="pid-tag">0114 O2</span><span class="pid-tag">0142 Voltage</span>
+      </div>
+      <div class="card-footer">
+        <span class="severity-badge sev-high">VEHICLE-SPECIFIC</span>
+        <button class="launch-btn" style="background:#fcd34d;color:#000">Launch →</button>
+      </div>
+    </a>
+
+  </div>
+
+  <!-- Vehicle History Section -->
+  <h2 class="section-title" id="veh-hist-title" style="display:none">🚗 Vehicle History</h2>
+  <div id="veh-history-panel" style="display:none;margin-bottom:32px">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+      <div id="veh-hist-name" style="font-size:1rem;font-weight:800;color:var(--text)"></div>
+      <span id="veh-hist-vin" style="font-size:.65rem;font-family:monospace;color:var(--text2);padding:2px 8px;border-radius:10px;background:var(--bg2);border:1px solid var(--border)"></span>
+      <a id="veh-hist-link" href="/vehicles" style="margin-left:auto;padding:5px 14px;background:var(--cyan);color:#000;border-radius:7px;font-size:.75rem;font-weight:700;text-decoration:none">📋 Full Vehicle Records →</a>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px">
+        <div style="font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px">Total Scans</div>
+        <div id="vh-scans" style="font-size:1.8rem;font-weight:900;font-family:monospace;color:var(--cyan)">—</div>
+      </div>
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px">
+        <div style="font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px">Service Records</div>
+        <div id="vh-svcs" style="font-size:1.8rem;font-weight:900;font-family:monospace;color:var(--green)">—</div>
+      </div>
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px">
+        <div style="font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px">OBD2 Recordings</div>
+        <div id="vh-recs" style="font-size:1.8rem;font-weight:900;font-family:monospace;color:var(--purple)">—</div>
+      </div>
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px">
+        <div style="font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px">Last Sweep Score</div>
+        <div id="vh-score" style="font-size:1.8rem;font-weight:900;font-family:monospace;color:var(--text2)">—</div>
+      </div>
+    </div>
+    <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px">
+      <div style="font-size:.62rem;text-transform:uppercase;color:var(--text2);margin-bottom:10px;letter-spacing:.5px">Recent DTC History</div>
+      <div id="vh-dtcs" style="font-size:.78rem;color:var(--text2)">Loading...</div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const r = await fetch('/api/obd2/autodetect');
+    const d = await r.json();
+    if (d.active_sessions && d.active_sessions.length > 0) {
+      const s = d.active_sessions[0];
+      document.getElementById('si-session').textContent = s.session_id;
+      document.getElementById('si-proto').textContent = s.protocol || '—';
+      document.getElementById('si-vin').textContent = s.vin || 'Not read';
+      const st = document.getElementById('si-status');
+      st.textContent = '● Active session';
+      st.style.color = '#34d399';
+
+      // Load vehicle history if VIN is available
+      if (s.vin) loadVehicleHistory(s.vin);
+    }
+  } catch(e) {}
+});
+
+async function loadVehicleHistory(vin) {
+  try {
+    const r = await fetch('/api/db/vehicles/' + vin + '/profile');
+    const d = await r.json();
+    if (!d.vehicle) return;
+    const v = d.vehicle;
+    const name = v.year ? `${v.year} ${v.make||''} ${v.model||''}`.trim() : vin;
+    document.getElementById('veh-hist-name').textContent = name;
+    document.getElementById('veh-hist-vin').textContent = vin;
+    document.getElementById('veh-hist-link').href = '/vehicles?vin=' + vin;
+    document.getElementById('vh-scans').textContent = (d.sessions||[]).length;
+    document.getElementById('vh-svcs').textContent = (d.service_records||[]).length;
+    document.getElementById('vh-recs').textContent = (d.recordings||[]).length;
+    const lastSweep = (d.sessions||[]).find(s => s.sweep_score);
+    if (lastSweep) {
+      const sc = lastSweep.sweep_score;
+      const el = document.getElementById('vh-score');
+      el.textContent = sc;
+      el.style.color = sc>=80?'var(--green)':sc>=60?'var(--orange)':'var(--red)';
+    }
+    const dtcs = d.dtc_history||[];
+    const dtcEl = document.getElementById('vh-dtcs');
+    if (dtcs.length) {
+      dtcEl.innerHTML = dtcs.slice(0,5).map(d => {
+        const c = d.status==='active'?'#ff3b30':d.status==='cleared'?'#34d399':'#64748b';
+        return `<span style="font-family:monospace;font-weight:700;color:${c};margin-right:12px">${d.code}</span><span style="color:#94a3b8;margin-right:18px;font-size:.72rem">${d.description||''}</span>`;
+      }).join('<br>');
+    } else {
+      dtcEl.textContent = 'No DTC history on record for this vehicle.';
+    }
+    document.getElementById('veh-hist-title').style.display = 'block';
+    document.getElementById('veh-history-panel').style.display = 'block';
+  } catch(e) {}
+}
+</script>
+</body>
+</html>

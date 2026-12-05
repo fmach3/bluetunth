@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "bluetunth": {
+      "command": "python",
+      "args": ["C:\\path\\to\\bluetunth\\run.py", "--mcp"],
+      "env": {
+        "PYTHONPATH": "C:\\path\\to\\bluetunth"
+      }
+    }
+  }
+}

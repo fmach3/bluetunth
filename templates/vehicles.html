@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth — Vehicle Records</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#060a10;--bg2:#0a1020;--bg3:#0d1628;--border:#1a2840;--border2:#1e3a5f;
+  --text:#e2e8f0;--text2:#64748b;--text3:#94a3b8;
+  --cyan:#00d4ff;--green:#34d399;--orange:#f5a623;--red:#ff3b30;--purple:#a78bfa;--blue:#3b82f6;}
+html,body{background:var(--bg);color:var(--text);font-family:-apple-system,sans-serif;min-height:100vh}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.navbar{display:flex;align-items:center;gap:12px;height:66px;padding:0 18px;
+  background:var(--bg2);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:50}
+.logo-link{display:flex;align-items:center;gap:8px;text-decoration:none}
+.nav-logo{height:50px;width:50px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(0,212,255,.45))}
+.nav-wordmark{font-size:1.1rem;font-weight:900;letter-spacing:-.3px}.nav-wordmark span{color:var(--cyan)}
+.nav-links{display:flex;gap:2px;margin-left:auto;font-size:.75rem;flex-wrap:wrap}
+.nav-links a{color:var(--text2);text-decoration:none;padding:3px 8px;border-radius:5px;border:1px solid transparent;transition:all .15s;white-space:nowrap}
+.nav-links a:hover,.nav-links a.active{border-color:var(--border2);color:var(--cyan);background:rgba(0,212,255,.06)}
+.nav-links a.nav-diag{color:#a78bfa}
+.nav-links a.nav-diag:hover,.nav-links a.nav-diag.active{background:#1e1535;color:#c4b5fd;border-color:#4c1d95}
+main{max-width:1300px;margin:0 auto;padding:24px 20px}
+h2.sec{font-size:.68rem;text-transform:uppercase;letter-spacing:1.1px;color:var(--text2);margin:24px 0 12px;padding-left:2px}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:20px}
+.card-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card-header h3{font-size:.88rem;font-weight:700}
+.ml-auto{margin-left:auto}
+.btn{padding:5px 14px;border-radius:7px;border:none;cursor:pointer;font-size:.75rem;font-weight:700;transition:opacity .15s}
+.btn:hover{opacity:.85}
+.btn-cyan{background:var(--cyan);color:#000}
+.btn-ghost{background:var(--bg3);border:1px solid var(--border2);color:var(--text2)}
+.btn-ghost:hover{border-color:var(--cyan);color:var(--cyan)}
+.btn-red{background:rgba(255,59,48,.15);border:1px solid var(--red);color:var(--red)}
+.btn-green{background:var(--green);color:#000}
+
+/* Vehicle grid */
+#veh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-bottom:28px}
+.veh-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;
+  cursor:pointer;transition:border-color .2s,box-shadow .2s;animation:fadeIn .3s ease}
+.veh-card:hover{border-color:var(--cyan);box-shadow:0 0 20px rgba(0,212,255,.1)}
+.veh-vin{font-size:.65rem;font-family:monospace;color:var(--text2);margin-bottom:4px}
+.veh-name{font-size:1rem;font-weight:700;margin-bottom:6px}
+.veh-stats{display:flex;gap:14px;font-size:.7rem;color:var(--text2);flex-wrap:wrap}
+.veh-stat strong{color:var(--cyan);font-family:monospace}
+.veh-tag{display:inline-block;font-size:.62rem;padding:2px 7px;border-radius:8px;
+  margin-top:8px;background:rgba(0,212,255,.08);border:1px solid var(--border2);color:var(--cyan)}
+
+/* Vehicle detail */
+#veh-detail{display:none}
+.back-btn{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--text2);
+  cursor:pointer;margin-bottom:16px;padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg2)}
+.back-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+
+/* Timeline */
+.timeline{padding:16px 18px;display:flex;flex-direction:column;gap:0}
+.tl-item{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid rgba(26,40,64,.6);animation:fadeIn .25s ease}
+.tl-item:last-child{border-bottom:none}
+.tl-dot{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+  font-size:1rem;flex-shrink:0;border:1px solid}
+.tl-body{flex:1;min-width:0}
+.tl-title{font-size:.82rem;font-weight:600;margin-bottom:2px}
+.tl-meta{font-size:.68rem;color:var(--text2)}
+.tl-badge{font-size:.62rem;padding:2px 7px;border-radius:8px;border:1px solid;margin-right:5px}
+.tl-actions{display:flex;gap:5px;margin-top:5px}
+
+/* Table */
+.data-table{width:100%;border-collapse:collapse;font-size:.78rem}
+.data-table th{padding:8px 12px;text-align:left;font-size:.65rem;text-transform:uppercase;
+  color:var(--text2);border-bottom:1px solid var(--border);letter-spacing:.5px;font-weight:600}
+.data-table td{padding:9px 12px;border-bottom:1px solid rgba(26,40,64,.5);vertical-align:middle}
+.data-table tr:last-child td{border-bottom:none}
+.data-table tr:hover td{background:rgba(0,212,255,.03)}
+.badge{font-size:.62rem;padding:2px 8px;border-radius:10px;border:1px solid;white-space:nowrap}
+.tag-before{color:#ef4444;border-color:#ef4444;background:rgba(239,68,68,.08)}
+.tag-after{color:#34d399;border-color:#34d399;background:rgba(52,211,153,.08)}
+.tag-baseline{color:#3b82f6;border-color:#3b82f6;background:rgba(59,130,246,.08)}
+.tag-test{color:#f5a623;border-color:#f5a623;background:rgba(245,166,35,.08)}
+
+/* Score ring */
+.score-ring{width:52px;height:52px;flex-shrink:0}
+
+/* Forms */
+.modal{position:fixed;inset:0;background:rgba(6,10,16,.92);display:none;align-items:center;justify-content:center;z-index:200}
+.modal.open{display:flex}
+.modal-box{background:var(--bg2);border:1px solid var(--border2);border-radius:14px;padding:26px 30px;width:480px;max-width:95vw;max-height:90vh;overflow-y:auto}
+.modal-box h3{font-size:.95rem;color:var(--cyan);margin-bottom:16px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.field label{font-size:.67rem;text-transform:uppercase;letter-spacing:.4px;color:var(--text2)}
+.field input,.field select,.field textarea{background:var(--bg3);border:1px solid var(--border);border-radius:7px;
+  padding:8px 10px;color:var(--text);font-size:.85rem;outline:none;transition:border-color .2s;width:100%;resize:vertical}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--cyan)}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modal-footer{display:flex;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+.modal-footer button{flex:1;padding:9px;border-radius:7px;font-size:.84rem;font-weight:700;cursor:pointer;border:none}
+.empty-state{padding:28px;text-align:center;color:var(--text2);font-size:.8rem}
+</style>
+</head>
+<body>
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="nav-wordmark">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles" class="active">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+</nav>
+
+<main>
+
+  <!-- ── Vehicle List ── -->
+  <div id="veh-list-view">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+      <h1 style="font-size:1.2rem;font-weight:800">🚗 Vehicle Records</h1>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button class="btn btn-ghost" onclick="openModal('add-veh-modal')">+ Add Vehicle</button>
+      </div>
+    </div>
+    <div id="veh-grid"></div>
+    <div id="no-vehicles" style="display:none" class="empty-state">No vehicles yet. Add one or connect an OBD2 adapter to start scanning.</div>
+  </div>
+
+  <!-- ── Vehicle Detail ── -->
+  <div id="veh-detail">
+    <div class="back-btn" onclick="showList()">← Back to All Vehicles</div>
+    <div id="veh-hero" style="display:flex;align-items:flex-start;gap:20px;margin-bottom:20px;flex-wrap:wrap">
+      <div style="flex:1;min-width:220px">
+        <div id="dv-vin" style="font-size:.68rem;font-family:monospace;color:var(--text2);margin-bottom:3px"></div>
+        <div id="dv-name" style="font-size:1.4rem;font-weight:900;margin-bottom:8px"></div>
+        <div id="dv-stats" style="display:flex;gap:20px;flex-wrap:wrap;font-size:.78rem;color:var(--text2)"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-ghost" onclick="openModal('svc-modal')">+ Service Record</button>
+          <button class="btn btn-ghost" onclick="location.href='/graph?vin='+currentVin">📈 Open Grapher</button>
+          <button class="btn btn-ghost" id="edit-veh-btn" onclick="openEditVehicle()">✎ Edit</button>
+        </div>
+      </div>
+      <div id="dv-sweep-score" style="display:none;text-align:center;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 22px">
+        <div id="dv-score-num" style="font-size:3rem;font-weight:900;font-family:monospace;color:var(--green)">--</div>
+        <div style="font-size:.65rem;text-transform:uppercase;color:var(--text2);margin-top:2px">Last Sweep Score</div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div style="display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:16px" id="dtabs">
+      <div class="dtab active" data-tab="history" onclick="showDTab('history')" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid var(--cyan);color:var(--cyan)">📋 History</div>
+      <div class="dtab" data-tab="service" onclick="showDTab('service')" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid transparent;color:var(--text2)">🔧 Service Records</div>
+      <div class="dtab" data-tab="recordings" onclick="showDTab('recordings')" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid transparent;color:var(--text2)">📈 Recordings</div>
+      <div class="dtab" data-tab="dtcs" onclick="showDTab('dtcs')" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid transparent;color:var(--text2)">⚠️ DTC History</div>
+      <div class="dtab" data-tab="compare" onclick="showDTab('compare')" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid transparent;color:var(--text2)">🔁 Compare Scans</div>
+      <div class="dtab" data-tab="mileage" onclick="showDTab('mileage');loadMileageChart()" style="padding:9px 18px;cursor:pointer;font-size:.8rem;border-bottom:2px solid transparent;color:var(--text2)">📏 Mileage</div>
+    </div>
+
+    <!-- History tab -->
+    <div id="dtab-history" class="dtab-panel">
+      <div class="card"><div class="card-header"><h3>Scan History</h3></div>
+        <div class="timeline" id="tl-history"></div></div>
+    </div>
+
+    <!-- Service tab -->
+    <div id="dtab-service" class="dtab-panel" style="display:none">
+      <div class="card"><div class="card-header"><h3>Service Records</h3>
+        <button class="btn btn-cyan ml-auto" onclick="openModal('svc-modal')">+ Add Service Record</button></div>
+        <div id="svc-table-wrap"><table class="data-table">
+          <thead><tr><th>Date</th><th>Mileage</th><th>Type</th><th>Title</th><th>Shop</th><th>Cost</th><th></th></tr></thead>
+          <tbody id="svc-tbody"></tbody>
+        </table></div></div>
+    </div>
+
+    <!-- Recordings tab -->
+    <div id="dtab-recordings" class="dtab-panel" style="display:none">
+      <div class="card"><div class="card-header"><h3>OBD2 Recordings</h3>
+        <a class="btn btn-cyan ml-auto" id="open-grapher" href="/graph">Open Grapher →</a></div>
+        <table class="data-table">
+          <thead><tr><th>Label</th><th>Tag</th><th>Date</th><th>Frames</th><th>Mileage</th><th></th></tr></thead>
+          <tbody id="rec-tbody"></tbody>
+        </table></div>
+    </div>
+
+    <!-- DTCs tab -->
+    <div id="dtab-dtcs" class="dtab-panel" style="display:none">
+      <div class="card"><div class="card-header"><h3>Diagnostic Trouble Code History</h3></div>
+        <table class="data-table">
+          <thead><tr><th>Code</th><th>Description</th><th>Status</th><th>First Seen</th><th>Last Seen</th></tr></thead>
+          <tbody id="dtc-tbody"></tbody>
+        </table></div>
+    </div>
+
+    <!-- Compare tab -->
+    <div id="dtab-compare" class="dtab-panel" style="display:none">
+      <div class="card">
+        <div class="card-header">
+          <h3>🔁 Compare Scan Sessions</h3>
+          <span style="font-size:.72rem;color:var(--text2);margin-left:8px">Select 2+ sessions to compare PID averages</span>
+          <button class="btn btn-cyan ml-auto" onclick="runComparison()">Compare Selected →</button>
+        </div>
+        <div style="padding:14px 18px">
+          <div id="compare-session-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px"></div>
+          <div id="compare-result"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mileage tab -->
+    <div id="dtab-mileage" class="dtab-panel" style="display:none">
+      <div class="card">
+        <div class="card-header">
+          <h3>📏 Mileage Timeline</h3>
+          <button class="btn btn-ghost ml-auto" onclick="openMileageEntry()">+ Log Mileage</button>
+        </div>
+        <div style="padding:14px 18px">
+          <canvas id="mileage-chart" height="180" style="width:100%;display:block;margin-bottom:14px"></canvas>
+          <div id="mileage-points" style="display:flex;flex-direction:column;gap:4px;font-size:.76rem"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Mileage Entry Modal -->
+<div class="modal" id="mileage-modal">
+  <div class="modal-box" style="width:340px">
+    <h3>📏 Log Mileage</h3>
+    <div class="field"><label>Mileage (km)</label><input id="ml-km" type="number" placeholder="e.g. 145000"></div>
+    <div class="field"><label>Date</label><input id="ml-date" type="date"></div>
+    <div class="field"><label>Note (optional)</label><input id="ml-note" placeholder="e.g. Before oil change"></div>
+    <div class="modal-footer">
+      <button style="background:var(--cyan);color:#000" onclick="saveMileageEntry()">Save</button>
+      <button style="background:var(--bg3);border:1px solid var(--border);color:var(--text2)" onclick="closeModal('mileage-modal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Vehicle Modal -->
+<div class="modal" id="add-veh-modal">
+  <div class="modal-box">
+    <h3>🚗 Add Vehicle</h3>
+    <div class="form-grid">
+      <div class="field"><label>VIN *</label><input id="av-vin" placeholder="17-char VIN"></div>
+      <div class="field"><label>Year</label><input id="av-year" type="number" placeholder="2024"></div>
+      <div class="field"><label>Make</label><input id="av-make" placeholder="Toyota"></div>
+      <div class="field"><label>Model</label><input id="av-model" placeholder="4Runner"></div>
+      <div class="field"><label>Engine</label><input id="av-engine" placeholder="4.0L V6"></div>
+      <div class="field"><label>Trim</label><input id="av-trim" placeholder="SR5"></div>
+    </div>
+    <div class="field"><label>Color</label><input id="av-color" placeholder="Silver"></div>
+    <div class="field"><label>Notes</label><textarea id="av-notes" rows="2"></textarea></div>
+    <div class="modal-footer">
+      <button style="background:var(--cyan);color:#000" onclick="saveVehicle()">Save Vehicle</button>
+      <button style="background:var(--bg3);border:1px solid var(--border);color:var(--text2)" onclick="closeModal('add-veh-modal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Service Record Modal -->
+<div class="modal" id="svc-modal">
+  <div class="modal-box">
+    <h3>🔧 Add Service Record</h3>
+    <div class="form-grid">
+      <div class="field"><label>Date *</label><input id="sv-date" type="date"></div>
+      <div class="field"><label>Mileage</label><input id="sv-mileage" type="number" placeholder="km"></div>
+      <div class="field"><label>Type</label>
+        <select id="sv-type">
+          <option value="oil_change">Oil Change</option><option value="tire_rotation">Tire Rotation</option>
+          <option value="brake_service">Brake Service</option><option value="exhaust_repair">Exhaust Repair</option>
+          <option value="engine_repair">Engine Repair</option><option value="electrical">Electrical</option>
+          <option value="diagnostics">Diagnostics</option><option value="inspection">Inspection</option>
+          <option value="recall">Recall</option><option value="other">Other</option>
+        </select>
+      </div>
+      <div class="field"><label>Cost ($)</label><input id="sv-cost" type="number" placeholder="0.00" step="0.01"></div>
+    </div>
+    <div class="field"><label>Title *</label><input id="sv-title" placeholder="e.g. Pre-exhaust repair diagnostics"></div>
+    <div class="field"><label>Description</label><textarea id="sv-desc" rows="3" placeholder="Detailed notes about the service..."></textarea></div>
+    <div class="form-grid">
+      <div class="field"><label>Shop / Technician</label><input id="sv-shop" placeholder="Self / Shop name"></div>
+      <div class="field"><label>Parts Used</label><input id="sv-parts" placeholder="Part numbers or names"></div>
+    </div>
+    <div class="field"><label>Related DTCs</label><input id="sv-dtcs" placeholder="P0420, P0171..."></div>
+    <div class="modal-footer">
+      <button style="background:var(--cyan);color:#000" onclick="saveService()">Save Record</button>
+      <button style="background:var(--bg3);border:1px solid var(--border);color:var(--text2)" onclick="closeModal('svc-modal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+let currentVin=null,profileData=null;
+
+// ── URL routing ──────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded',()=>{
+  const vin=new URLSearchParams(location.search).get('vin');
+  if(vin){loadVehicle(vin);}else{loadVehicles();}
+  document.getElementById('sv-date').value=new Date().toISOString().slice(0,10);
+});
+
+async function loadVehicles(){
+  const r=await fetch('/api/db/vehicles');const d=await r.json();
+  const grid=document.getElementById('veh-grid');
+  grid.innerHTML='';
+  if(!d.vehicles?.length){document.getElementById('no-vehicles').style.display='block';return;}
+  document.getElementById('no-vehicles').style.display='none';
+  d.vehicles.forEach(v=>{
+    const el=document.createElement('div');el.className='veh-card';
+    const name=v.year?`${v.year} ${v.make||''} ${v.model||''}`.trim():v.vin;
+    el.innerHTML=`<div class="veh-vin">${v.vin}</div>
+      <div class="veh-name">${name||'Unknown Vehicle'}</div>
+      <div class="veh-stats">
+        <div>Scans <strong>${v.scan_count||0}</strong></div>
+        <div>Services <strong>${v.service_count||0}</strong></div>
+        ${v.last_mileage?`<div>Last km <strong>${v.last_mileage.toLocaleString()}</strong></div>`:''}
+      </div>
+      ${v.engine?`<span class="veh-tag">${v.engine}</span>`:''}`;
+    el.addEventListener('click',()=>loadVehicle(v.vin));
+    grid.appendChild(el);
+  });
+}
+
+async function loadVehicle(vin){
+  currentVin=vin;history.pushState({},'','/vehicles?vin='+encodeURIComponent(vin));
+  const r=await fetch('/api/db/vehicles/'+encodeURIComponent(vin)+'/profile');
+  const d=await r.json();profileData=d;
+  // Hero
+  const v=d.vehicle||{};
+  const name=v.year?`${v.year} ${v.make||''} ${v.model||''}`.trim():vin;
+  document.getElementById('dv-vin').textContent=vin;
+  document.getElementById('dv-name').textContent=name||'Unknown Vehicle';
+  const sess=d.sessions||[];
+  const svcMileage=(d.service_records||[]).map(r=>r.mileage).filter(Boolean);
+  const sessMileage=sess.map(s=>s.mileage).filter(Boolean);
+  const allMileages=[...svcMileage,...sessMileage];
+  const topMileage=allMileages.length?Math.max(...allMileages).toLocaleString()+' km':'—';
+  const lastMileage=topMileage;
+  const lastScore=sess.find(s=>s.sweep_score);
+  document.getElementById('dv-stats').innerHTML=`
+    <span>Scans: <strong style="color:var(--cyan)">${sess.length}</strong></span>
+    <span>Service records: <strong style="color:var(--cyan)">${(d.service_records||[]).length}</strong></span>
+    <span>Recordings: <strong style="color:var(--cyan)">${(d.recordings||[]).length}</strong></span>
+    <span>Last mileage: <strong style="color:var(--cyan)">${lastMileage}</strong></span>`;
+  if(lastScore){
+    document.getElementById('dv-sweep-score').style.display='block';
+    const sc=lastScore.sweep_score;
+    const col=sc>=80?'var(--green)':sc>=60?'var(--orange)':'var(--red)';
+    document.getElementById('dv-score-num').textContent=sc;
+    document.getElementById('dv-score-num').style.color=col;
+  }
+  document.getElementById('open-grapher').href='/graph?vin='+encodeURIComponent(vin);
+  renderHistory(sess, d.diagnostic_reports||[]);renderService(d.service_records||[]);
+  renderRecordings(d.recordings||[]);renderDtcs(d.dtc_history||[]);
+  document.getElementById('veh-list-view').style.display='none';
+  document.getElementById('veh-detail').style.display='block';
+}
+
+function showList(){
+  history.pushState({},'','/vehicles');
+  document.getElementById('veh-list-view').style.display='block';
+  document.getElementById('veh-detail').style.display='none';
+  currentVin=null;loadVehicles();
+}
+
+function showDTab(id){
+  document.querySelectorAll('.dtab').forEach(t=>{
+    const active=t.dataset.tab===id;
+    t.style.borderBottomColor=active?'var(--cyan)':'transparent';
+    t.style.color=active?'var(--cyan)':'var(--text2)';
+  });
+  document.querySelectorAll('.dtab-panel').forEach(p=>{p.style.display=p.id==='dtab-'+id?'block':'none';});
+}
+
+// ── Render functions ──────────────────────────────────────────────────────────
+const SVC_ICONS={oil_change:'🛢',tire_rotation:'🔄',brake_service:'🛑',exhaust_repair:'💨',
+  engine_repair:'🔧',electrical:'⚡',diagnostics:'🔬',inspection:'📋',recall:'⚠️',other:'📝'};
+const SVC_COLORS={oil_change:'#34d399',tire_rotation:'#3b82f6',brake_service:'#ef4444',
+  exhaust_repair:'#f97316',engine_repair:'#f5a623',electrical:'#fbbf24',
+  diagnostics:'#a78bfa',inspection:'#06b6d4',recall:'#f472b6',other:'#64748b'};
+
+function renderHistory(sessions, reports){
+  const tl=document.getElementById('tl-history');
+  // Merge scan sessions + diagnostic reports into one timeline, newest first
+  const items=[];
+  (sessions||[]).forEach(s=>items.push({...s,_kind:'session',_ts:s.started_at||''}));
+  (reports||[]).forEach(r=>items.push({...r,_kind:'report',_ts:r.created_at||''}));
+  items.sort((a,b)=>b._ts.localeCompare(a._ts));
+  if(!items.length){tl.innerHTML='<div class="empty-state">No scan history yet. Connect an OBD2 adapter and run diagnostics.</div>';return;}
+  const RTYPE_ICON={sweep:'🔄',dtc_scan:'⚠️',dtc_clear:'✅',full_diagnosis:'🔬',individual_test:'🧪'};
+  const RTYPE_COL={sweep:'var(--cyan)',dtc_scan:'var(--orange)',dtc_clear:'var(--green)',full_diagnosis:'var(--purple)',individual_test:'var(--blue)'};
+  tl.innerHTML=items.map(item=>{
+    if(item._kind==='session'){
+      const date=item.started_at?new Date(item.started_at+'Z').toLocaleString():'';
+      const dur=item.ended_at&&item.started_at?Math.round((new Date(item.ended_at)-new Date(item.started_at))/1000)+'s':'—';
+      const scoreHtml=item.sweep_score?`<span class="tl-badge" style="color:${item.sweep_score>=80?'var(--green)':item.sweep_score>=60?'var(--orange)':'var(--red)'};border-color:currentcolor">Score: ${item.sweep_score}</span>`:'';
+      return`<div class="tl-item">
+        <div class="tl-dot" style="border-color:var(--cyan);background:rgba(0,212,255,.08)">📡</div>
+        <div class="tl-body">
+          <div class="tl-title">Scan Session${item.mileage?' — '+item.mileage.toLocaleString()+' km':''}</div>
+          <div class="tl-meta">${date} · ${dur} · ${item.protocol||'—'}${item.recording_count?' · '+item.recording_count+' recording(s)':''}</div>
+          <div style="margin-top:4px">${scoreHtml}</div>
+          ${item.notes?`<div style="font-size:.72rem;color:var(--text3);margin-top:4px">${item.notes}</div>`:''}
+        </div></div>`;
+    } else {
+      // diagnostic report row
+      const rtype=item.type||'report';
+      const icon=RTYPE_ICON[rtype]||'📋';
+      const color=RTYPE_COL[rtype]||'var(--text2)';
+      const date=item.created_at?new Date(item.created_at+'Z').toLocaleString():'';
+      const scoreHtml=item.score!=null?`<span class="tl-badge" style="color:${item.score>=80?'var(--green)':item.score>=60?'var(--orange)':'var(--red)'};border-color:currentcolor">Score: ${item.score}</span>`:'';
+      // Parse DTC codes out of the data field for dtc_scan / dtc_clear
+      let codesHtml='';
+      try{
+        const rd=typeof item.data==='string'?JSON.parse(item.data):item.data;
+        const codeList=(rtype==='dtc_clear'?rd?.cleared_dtcs:rd?.dtcs)||[];
+        if(codeList.length){
+          const SVCOL={high:'var(--red)',medium:'var(--orange)',low:'var(--yellow)'};
+          codesHtml=`<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">`+
+            codeList.map(c=>`<span style="font-family:monospace;font-size:.72rem;font-weight:700;
+              padding:2px 8px;border-radius:5px;border:1px solid ${SVCOL[c.severity]||'var(--border2)'};
+              color:${SVCOL[c.severity]||'var(--text3)'};"
+              title="${c.description||''}">${c.code}</span>`).join('')+`</div>`;
+        }
+      }catch(_){}
+      const notesHtml=item.notes
+        ?`<div style="font-size:.72rem;color:var(--text3);margin-top:5px;font-style:italic">📝 ${item.notes} <button style="font-size:.6rem;padding:0 5px;border-radius:3px;border:1px solid var(--border);background:transparent;color:var(--text2);cursor:pointer;margin-left:4px" onclick="addReportNote(${item.id},this)">edit</button></div>`
+        :`<div style="margin-top:5px"><button style="font-size:.62rem;padding:1px 8px;border-radius:4px;border:1px solid var(--border2);background:transparent;color:var(--text2);cursor:pointer" onclick="addReportNote(${item.id},this)">📝 Add Note</button></div>`;
+      return`<div class="tl-item">
+        <div class="tl-dot" style="border-color:${color};background:${color}1a">${icon}</div>
+        <div class="tl-body">
+          <div class="tl-title" style="color:${color}">${item.title||rtype}</div>
+          <div class="tl-meta">${date}</div>
+          <div style="margin-top:4px">${scoreHtml}</div>
+          ${codesHtml}
+          ${notesHtml}
+        </div></div>`;
+    }
+  }).join('');
+}
+
+async function addReportNote(reportId, btn){
+  const body=btn.closest('.tl-body');
+  const existing=body.querySelector('div[style*="italic"]');
+  const currentNote=existing?existing.textContent.replace('📝 ','').replace(' edit','').trim():'';
+  const note=prompt('Service note for this diagnostic report:',currentNote);
+  if(note===null)return;
+  await fetch('/api/db/reports/'+reportId+'/notes',{method:'PATCH',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:note})});
+  loadVehicle(currentVin);
+}
+
+function renderService(records){
+  const tb=document.getElementById('svc-tbody');
+  if(!records.length){tb.innerHTML='<tr><td colspan="7" class="empty-state">No service records yet.</td></tr>';return;}
+  const TAG_COLORS={before:'#ef4444',after:'#34d399',baseline:'#3b82f6'};
+  tb.innerHTML=records.map(r=>{
+    const icon=SVC_ICONS[r.type]||'📝';
+    const col=SVC_COLORS[r.type]||'#64748b';
+    return`<tr>
+      <td>${r.date||'—'}</td>
+      <td style="font-family:monospace">${r.mileage?r.mileage.toLocaleString()+' km':'—'}</td>
+      <td><span style="font-size:1rem">${icon}</span></td>
+      <td style="font-weight:600">${r.title||'—'}</td>
+      <td style="color:var(--text2)">${r.shop||'—'}</td>
+      <td style="font-family:monospace;color:var(--green)">${r.cost?'$'+parseFloat(r.cost).toFixed(2):'—'}</td>
+      <td><button class="btn btn-ghost" style="padding:2px 8px;font-size:.65rem" onclick="deleteSvc(${r.id})">🗑</button></td>
+    </tr>`;
+  }).join('');
+}
+
+const TAG_MAP={before:'tag-before',after:'tag-after',baseline:'tag-baseline',test:'tag-test'};
+function renderRecordings(recs){
+  const tb=document.getElementById('rec-tbody');
+  if(!recs.length){tb.innerHTML='<tr><td colspan="6" class="empty-state">No recordings yet. Use the Data Grapher to record sessions.</td></tr>';return;}
+  tb.innerHTML=recs.map(r=>{
+    const date=r.started_at?new Date(r.started_at+'Z').toLocaleString():'';
+    const tagClass=TAG_MAP[r.tag]||'';
+    return`<tr>
+      <td style="font-weight:600">${r.label||'Recording #'+r.id}</td>
+      <td>${r.tag?`<span class="badge ${tagClass}">${r.tag}</span>`:''}</td>
+      <td style="font-size:.72rem;color:var(--text2)">${date}</td>
+      <td style="font-family:monospace">${r.frame_count||0}</td>
+      <td style="font-family:monospace">${r.mileage?r.mileage.toLocaleString()+' km':'—'}</td>
+      <td>
+        <a class="btn btn-ghost" style="padding:2px 8px;font-size:.65rem;text-decoration:none" href="/graph?vin=${encodeURIComponent(currentVin)}">▶</a>
+        <button class="btn btn-red" style="padding:2px 8px;font-size:.65rem;margin-left:3px" onclick="deleteRec(${r.id})">🗑</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderDtcs(dtcs){
+  const tb=document.getElementById('dtc-tbody');
+  if(!dtcs.length){tb.innerHTML='<tr><td colspan="5" class="empty-state">No DTC history on record.</td></tr>';return;}
+  tb.innerHTML=dtcs.map(d=>{
+    const color=d.status==='active'?'var(--red)':d.status==='cleared'?'var(--green)':'var(--text2)';
+    return`<tr>
+      <td style="font-family:monospace;font-weight:700;color:${color}">${d.code}</td>
+      <td>${d.description||'—'}</td>
+      <td><span class="badge" style="color:${color};border-color:${color}">${d.status}</span></td>
+      <td style="font-size:.72rem;color:var(--text2)">${d.first_seen?new Date(d.first_seen+'Z').toLocaleDateString():'—'}</td>
+      <td style="font-size:.72rem;color:var(--text2)">${d.last_seen?new Date(d.last_seen+'Z').toLocaleDateString():'—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Modals ────────────────────────────────────────────────────────────────────
+function openModal(id){document.getElementById(id).classList.add('open');}
+function closeModal(id){document.getElementById(id).classList.remove('open');}
+document.addEventListener('click',e=>{if(e.target.classList.contains('modal'))e.target.classList.remove('open');});
+
+async function saveVehicle(){
+  const vin=document.getElementById('av-vin').value.trim().toUpperCase();
+  if(!vin){alert('VIN required');return;}
+  const body={vin,year:parseInt(document.getElementById('av-year').value)||null,
+    make:document.getElementById('av-make').value.trim(),
+    model:document.getElementById('av-model').value.trim(),
+    engine:document.getElementById('av-engine').value.trim(),
+    trim:document.getElementById('av-trim').value.trim(),
+    color:document.getElementById('av-color').value.trim(),
+    notes:document.getElementById('av-notes').value.trim()};
+  await fetch('/api/db/vehicles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  closeModal('add-veh-modal');loadVehicles();
+}
+
+async function saveService(){
+  if(!currentVin){alert('Select a vehicle first.');return;}
+  const body={vin:currentVin,
+    date:document.getElementById('sv-date').value,
+    mileage:parseInt(document.getElementById('sv-mileage').value)||null,
+    type:document.getElementById('sv-type').value,
+    title:document.getElementById('sv-title').value.trim(),
+    description:document.getElementById('sv-desc').value.trim(),
+    shop:document.getElementById('sv-shop').value.trim(),
+    parts:document.getElementById('sv-parts').value.trim(),
+    dtcs:document.getElementById('sv-dtcs').value.trim(),
+    cost:parseFloat(document.getElementById('sv-cost').value)||null};
+  if(!body.title){alert('Title required');return;}
+  await fetch('/api/db/service',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  closeModal('svc-modal');loadVehicle(currentVin);
+}
+
+async function deleteSvc(id){
+  if(!confirm('Delete this service record?'))return;
+  await fetch('/api/db/service/'+id,{method:'DELETE'});
+  loadVehicle(currentVin);
+}
+async function deleteRec(id){
+  if(!confirm('Delete this recording?'))return;
+  await fetch('/api/db/recordings/'+id,{method:'DELETE'});
+  loadVehicle(currentVin);
+}
+function openEditVehicle(){openModal('add-veh-modal');}
+</script>
+</body>
+</html>

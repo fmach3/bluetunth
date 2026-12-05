@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>BlueTunth — Live Gauge Dashboard</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:      #080c14;
+  --bg2:     #0d1321;
+  --bg3:     #111827;
+  --border:  #1e2d45;
+  --text:    #e2e8f0;
+  --text2:   #64748b;
+  --cyan:    #00d4ff;
+  --green:   #34d399;
+  --orange:  #f5a623;
+  --red:     #ff3b30;
+  --blue:    #3b82f6;
+}
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, sans-serif; }
+
+/* ── Top bar ──────────────────────────────────────────────────────────────── */
+#topbar {
+  display: flex; align-items: center; gap: 12px;
+  height: 66px; padding: 0 18px;
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+#topbar .logo { font-size: .95rem; font-weight: 700; color: var(--cyan); white-space: nowrap; }
+#conn-status { font-size: .8rem; padding: 3px 10px; border-radius: 20px; border: 1px solid; white-space: nowrap; }
+#conn-status.disconnected { color: var(--red); border-color: var(--red); }
+#conn-status.connected    { color: var(--green); border-color: var(--green); }
+#conn-status.connecting   { color: var(--orange); border-color: var(--orange); }
+#vin-txt { font-size: .72rem; font-family: monospace; color: var(--text2); margin-left: 4px; }
+.spacer { flex: 1; }
+#stream-btn {
+  padding: 5px 16px; border-radius: 6px; border: none; cursor: pointer; font-size: .8rem; font-weight: 600;
+  background: var(--green); color: #000; transition: opacity .2s;
+}
+#stream-btn:disabled { opacity: .4; cursor: default; }
+#stream-btn.stop { background: var(--red); color: #fff; }
+#layout-btn {
+  padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: transparent; color: var(--text2); cursor: pointer; font-size: .8rem;
+}
+#layout-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+
+/* ── Layout wrapper ───────────────────────────────────────────────────────── */
+#app { display: flex; flex-direction: column; height: 100vh; }
+#content { flex: 1; overflow: hidden; position: relative; }
+
+/* ── Connect overlay ──────────────────────────────────────────────────────── */
+#connect-overlay {
+  position: absolute; inset: 0; background: rgba(8,12,20,.92);
+  display: flex; align-items: center; justify-content: center; z-index: 100;
+}
+#connect-box {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 14px;
+  padding: 32px 36px; min-width: 360px; max-width: 440px; width: 90%;
+}
+#connect-box h2 { font-size: 1.1rem; margin-bottom: 20px; color: var(--cyan); }
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field label { font-size: .75rem; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; }
+.field input, .field select {
+  background: var(--bg3); border: 1px solid var(--border); border-radius: 7px;
+  padding: 9px 12px; color: var(--text); font-size: .9rem; outline: none;
+  transition: border-color .2s;
+}
+.field input:focus, .field select:focus { border-color: var(--cyan); }
+#connect-btn {
+  width: 100%; padding: 11px; background: var(--cyan); color: #000;
+  border: none; border-radius: 8px; font-size: .95rem; font-weight: 700; cursor: pointer;
+  margin-top: 4px; transition: opacity .2s;
+}
+#connect-btn:hover { opacity: .88; }
+#connect-err { font-size: .8rem; color: var(--red); margin-top: 10px; min-height: 18px; }
+#demo-btn {
+  width: 100%; padding: 8px; background: transparent; color: var(--text2);
+  border: 1px solid var(--border); border-radius: 8px; font-size: .82rem;
+  cursor: pointer; margin-top: 8px;
+}
+#demo-btn:hover { border-color: var(--orange); color: var(--orange); }
+
+/* ── Gauge grid ───────────────────────────────────────────────────────────── */
+#gauge-grid {
+  display: grid;
+  height: 100%;
+  gap: 8px;
+  padding: 8px;
+  transition: grid-template-columns .3s;
+}
+/* layouts */
+#gauge-grid.layout-6  { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+#gauge-grid.layout-8  { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); }
+#gauge-grid.layout-10 { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(2, 1fr); }
+#gauge-grid.layout-12 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); }
+
+.gauge-cell {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  overflow: hidden; position: relative; transition: border-color .3s;
+  min-height: 0;
+}
+.gauge-cell.warn   { border-color: var(--orange); }
+.gauge-cell.danger { border-color: var(--red); box-shadow: 0 0 12px rgba(255,59,48,.25); }
+.gauge-cell canvas { max-width: 100%; max-height: 100%; }
+
+/* Bar gauge cells are wider/shorter */
+.gauge-cell.bar { justify-content: center; }
+.gauge-cell.bar canvas { width: 100%; height: 70%; }
+
+/* ── Bottom status strip ──────────────────────────────────────────────────── */
+#status-strip {
+  height: 28px; background: var(--bg2); border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 16px; padding: 0 14px; flex-shrink: 0;
+}
+.stat-item { font-size: .72rem; color: var(--text2); }
+.stat-item span { color: var(--cyan); font-family: monospace; }
+#dtc-alert { color: var(--red); font-size: .72rem; display: none; }
+
+/* ── Layout chooser modal ─────────────────────────────────────────────────── */
+#layout-modal {
+  display: none; position: fixed; inset: 0; background: rgba(8,12,20,.85);
+  align-items: center; justify-content: center; z-index: 200;
+}
+#layout-modal.open { display: flex; }
+#layout-box {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+  padding: 24px 28px; min-width: 300px;
+}
+#layout-box h3 { font-size: .95rem; margin-bottom: 16px; color: var(--text); }
+.layout-opt {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 8px; cursor: pointer; margin-bottom: 8px;
+  transition: border-color .15s;
+}
+.layout-opt:hover, .layout-opt.active { border-color: var(--cyan); color: var(--cyan); }
+.layout-opt .licon { font-size: 1.2rem; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar" class="navbar">
+    <a href="/" class="logo-link">
+      <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+      <span class="logo">Blue<span>Tunth</span></span>
+    </a>
+    <div class="nav-links">
+      <a href="/">Bluetooth</a>
+      <a href="/obd2">OBD2</a>
+      <a href="/gauges" class="active">Gauges</a>
+      <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+      <a href="/sweep">🔁 Sweep</a>
+      <a href="/graph">📈 Graph</a>
+      <a href="/vehicles">🚗 Vehicles</a>
+      <a href="/chat">AI Chat</a>
+      <a href="/logs-viewer">Logs</a>
+      <a href="/puppet-panel">🎮 Puppet</a>
+    </div>
+    <button id="stream-btn" disabled onclick="toggleStream()">▶ Start Stream</button>
+    <button id="layout-btn" onclick="openLayout()">⊞ Layout</button>
+  </div>
+  <!-- Status strip -->
+  <div style="display:flex;align-items:center;gap:10px;height:30px;padding:0 18px;background:#080e1c;border-bottom:1px solid #1a2840;font-size:.73rem;flex-shrink:0">
+    <span id="conn-status" class="disconnected">● Disconnected</span>
+    <span id="protocol-badge" style="display:none;font-size:.72rem;font-family:monospace;padding:2px 8px;border-radius:10px;background:#0d2040;border:1px solid #1e5090;color:#5ab4f5"></span>
+    <span id="vin-txt" style="color:#7ab8f5;font-size:.72rem"></span>
+  </div>
+
+  <div id="content">
+    <!-- Connect overlay -->
+    <div id="connect-overlay">
+      <div id="connect-box">
+        <h2>⚡ BlueTunth Gauges</h2>
+        <!-- Auto-detect status bar -->
+        <div id="autodetect-row" style="
+          background:#0a1628; border:1px solid #1e3a5f; border-radius:8px;
+          padding:10px 14px; margin-bottom:16px; font-size:.82rem; color:#7ab8f5;
+          display:flex; align-items:center; gap:8px; min-height:38px;">
+          <span id="autodetect-txt">🔍 Scanning for OBD2 adapter...</span>
+        </div>
+        <div class="field">
+          <label>Bluetooth Address</label>
+          <input id="inp-addr" placeholder="00:1D:A5:68:98:8B" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Mode</label>
+          <select id="inp-mode">
+            <option value="spp">Classic BT / SPP (most ELM327)</option>
+            <option value="ble">BLE (Vgate iCar, OBDII BLE)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Session ID</label>
+          <input id="inp-session" value="default">
+        </div>
+        <button id="connect-btn" onclick="doConnect()">Connect</button>
+        <button id="demo-btn" onclick="startDemo()">🎮 Demo Mode (no adapter)</button>
+        <div id="connect-err"></div>
+      </div>
+    </div>
+
+    <!-- Gauge grid (populated by JS) -->
+    <div id="gauge-grid" class="layout-6"></div>
+  </div>
+
+  <div id="status-strip">
+    <div class="stat-item">Update: <span id="s-hz">—</span> Hz</div>
+    <div class="stat-item">PIDs: <span id="s-pids">—</span></div>
+    <div class="stat-item">Session: <span id="s-session">—</span></div>
+    <div id="dtc-alert">⚠ DTCs present — check scanner</div>
+    <div class="spacer"></div>
+    <div class="stat-item" id="s-time"></div>
+  </div>
+</div>
+
+<!-- Layout chooser -->
+<div id="layout-modal">
+  <div id="layout-box">
+    <h3>Dashboard Layout</h3>
+    <div class="layout-opt active" data-layout="layout-6"  onclick="setLayout('layout-6',this)">
+      <span class="licon">▦</span> 6 Gauges (3×2) — Focused
+    </div>
+    <div class="layout-opt" data-layout="layout-8"  onclick="setLayout('layout-8',this)">
+      <span class="licon">▦</span> 8 Gauges (4×2) — Standard
+    </div>
+    <div class="layout-opt" data-layout="layout-10" onclick="setLayout('layout-10',this)">
+      <span class="licon">▦</span> 10 Gauges (5×2) — Performance
+    </div>
+    <div class="layout-opt" data-layout="layout-12" onclick="setLayout('layout-12',this)">
+      <span class="licon">▦</span> 12 Gauges (4×3) — Full Detail
+    </div>
+    <button onclick="closeLayout()" style="width:100%;margin-top:8px;padding:8px;border:1px solid var(--border);background:transparent;color:var(--text2);border-radius:7px;cursor:pointer">Close</button>
+  </div>
+</div>
+
+<script src="/static/js/gauges.js"></script>
+<script>
+'use strict';
+
+// ── Gauge definitions — all gauges in the system ─────────────────────────────
+const GAUGE_DEFS = [
+  // id, pid, label, type, opts
+  { id:'rpm',      pid:'010C', type:'arc', label:'RPM',      unit:'rpm',  min:0,   max:8000, warnAt:.75, dangerAt:.9, redlineFrom:6500, ticks:9, decimals:0 },
+  { id:'speed',    pid:'010D', type:'arc', label:'Speed',    unit:'km/h', min:0,   max:260,  warnAt:.6,  dangerAt:.85, ticks:9, decimals:0, colNormal:'#3b82f6' },
+  { id:'throttle', pid:'0111', type:'arc', label:'Throttle', unit:'%',    min:0,   max:100,  warnAt:.7,  dangerAt:.9,  ticks:5, decimals:1, colNormal:'#34d399' },
+  { id:'load',     pid:'0104', type:'arc', label:'Engine Load', unit:'%', min:0,   max:100,  warnAt:.7,  dangerAt:.88, ticks:5, decimals:1, colNormal:'#a78bfa' },
+  { id:'coolant',  pid:'0105', type:'arc', label:'Coolant',  unit:'°C',   min:40,  max:130,  warnAt:.77, dangerAt:.9,  ticks:5, decimals:0, colNormal:'#f97316' },
+  { id:'boost',    pid:'010B', type:'arc', label:'Man. Press',unit:'kPa', min:20,  max:250,  warnAt:.7,  dangerAt:.88, ticks:7, decimals:0, colNormal:'#06b6d4' },
+  { id:'volts',    pid:'0142', type:'arc', label:'Battery',  unit:'V',    min:10,  max:16,   warnAt:.65, dangerAt:.85, ticks:6, decimals:1, colNormal:'#fbbf24', fontScale:.15 },
+  { id:'oiltemp',  pid:'015C', type:'arc', label:'Oil Temp', unit:'°C',   min:40,  max:160,  warnAt:.77, dangerAt:.9,  ticks:6, decimals:0, colNormal:'#f97316' },
+  { id:'iat',      pid:'010F', type:'arc', label:'Intake Air',unit:'°C',  min:-20, max:80,   warnAt:.7,  dangerAt:.9,  ticks:5, decimals:0, colNormal:'#67e8f9' },
+  { id:'timing',   pid:'010E', type:'arc', label:'Timing',   unit:'°',    min:-30, max:60,   warnAt:.8,  dangerAt:.92, ticks:9, decimals:1, colNormal:'#c084fc' },
+  { id:'stft1',    pid:'0106', type:'bar', label:'ST Fuel Trim B1', unit:'%', min:-25, max:25, warnAt:10, dangerAt:20 },
+  { id:'ltft1',    pid:'0107', type:'bar', label:'LT Fuel Trim B1', unit:'%', min:-25, max:25, warnAt:10, dangerAt:20 },
+];
+
+// layouts: which gauge IDs to show
+const LAYOUTS = {
+  'layout-6':  ['rpm','speed','throttle','load','coolant','boost'],
+  'layout-8':  ['rpm','speed','throttle','load','coolant','boost','volts','iat'],
+  'layout-10': ['rpm','speed','throttle','load','coolant','boost','volts','iat','oiltemp','timing'],
+  'layout-12': ['rpm','speed','throttle','load','coolant','boost','volts','iat','oiltemp','timing','stft1','ltft1'],
+};
+
+let activeLayout = 'layout-6';
+let gaugeInstances = {};   // id -> ArcGauge | BarGauge
+let socket = null;
+let sessionId = 'default';
+let streaming = false;
+let demoMode = false;
+let _demoTimer = null;
+let _lastUpdateTime = null;
+let _updateCount = 0;
+
+// ── Build gauge grid ─────────────────────────────────────────────────────────
+function buildGrid(layoutKey) {
+  const grid = document.getElementById('gauge-grid');
+  grid.className = `gauge-grid ${layoutKey}`;
+  grid.innerHTML = '';
+  gaugeInstances = {};
+
+  const ids = LAYOUTS[layoutKey];
+  ids.forEach(id => {
+    const def = GAUGE_DEFS.find(d => d.id === id);
+    if (!def) return;
+
+    const cell = document.createElement('div');
+    cell.className = `gauge-cell${def.type === 'bar' ? ' bar' : ''}`;
+    cell.id = `cell-${id}`;
+
+    const cv = document.createElement('canvas');
+    cv.id = `cv-${id}`;
+    // will be sized by ResizeObserver
+    cell.appendChild(cv);
+    grid.appendChild(cell);
+
+    // instantiate
+    const opts = {
+      min: def.min, max: def.max, label: def.label, unit: def.unit,
+      decimals: def.decimals ?? 0,
+      warnAt: def.warnAt ?? .72, dangerAt: def.dangerAt ?? .88,
+      redlineFrom: def.redlineFrom ?? null,
+      ticks: def.ticks ?? 9,
+    };
+    if (def.colNormal) opts.colNormal = def.colNormal;
+    if (def.fontScale) opts.fontScale = def.fontScale;
+    if (def.type === 'bar') {
+      opts.warnAt  = def.warnAt;
+      opts.dangerAt = def.dangerAt;
+      gaugeInstances[id] = new BarGauge(cv, opts);
+    } else {
+      gaugeInstances[id] = new ArcGauge(cv, opts);
+    }
+  });
+
+  sizeCanvases();
+}
+
+// ── ResizeObserver keeps canvas pixels = element pixels ─────────────────────
+function sizeCanvases() {
+  const grid = document.getElementById('gauge-grid');
+  grid.querySelectorAll('.gauge-cell').forEach(cell => {
+    const cv = cell.querySelector('canvas');
+    if (!cv) return;
+    const rect = cell.getBoundingClientRect();
+    const dpr  = window.devicePixelRatio || 1;
+    const w = Math.round(rect.width  * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w; cv.height = h;
+      cv.style.width  = rect.width  + 'px';
+      cv.style.height = rect.height + 'px';
+      // redraw
+      const id  = cell.id.replace('cell-', '');
+      const inst = gaugeInstances[id];
+      if (inst) inst.draw?.();
+    }
+  });
+}
+
+const ro = new ResizeObserver(() => sizeCanvases());
+window.addEventListener('load', () => {
+  ro.observe(document.getElementById('gauge-grid'));
+  buildGrid(activeLayout);
+  setInterval(updateClock, 1000);
+  setInterval(calcHz, 2000);
+});
+
+let _dashNullCount = 0;
+let _dashWatchdog = null;
+
+// ── Live data update ─────────────────────────────────────────────────────────
+function applyData(pidMap) {
+  _updateCount++;
+  _lastUpdateTime = Date.now();
+  let anyValue = false;
+
+  for (const [pid, result] of Object.entries(pidMap)) {
+    if (!result || result.error || result.value == null) continue;
+    anyValue = true;
+    const val = result.value;
+    const gid = PID_GAUGE_MAP[pid];
+    if (!gid) continue;
+    const inst = gaugeInstances[gid];
+    if (!inst) continue;
+    inst.setValue(val);
+
+    // cell warning glow
+    const cell = document.getElementById(`cell-${gid}`);
+    if (cell) {
+      const frac = (val - inst.o.min) / (inst.o.max - inst.o.min);
+      cell.classList.toggle('warn',   frac >= inst.o.warnAt && frac < inst.o.dangerAt);
+      cell.classList.toggle('danger', frac >= inst.o.dangerAt);
+    }
+  }
+}
+
+// ── Auto-detect on page load ─────────────────────────────────────────────────
+async function autodetectGauges() {
+  const txt = document.getElementById('autodetect-txt');
+  try {
+    const r = await fetch('/api/obd2/autodetect');
+    const d = await r.json();
+
+    // Resume active session immediately
+    if (d.active_sessions && d.active_sessions.length > 0) {
+      const sess = d.active_sessions[0];
+      sessionId = sess.session_id;
+      if (txt) txt.textContent = `♻️ Resuming session "${sess.session_id}"...`;
+      onConnected({ protocol: sess.protocol, vin: sess.vin, resumed: true });
+      return;
+    }
+
+    // OBD2 adapter found — pre-fill and auto-connect
+    const best = d.obd2_candidates && d.obd2_candidates[0];
+    if (best) {
+      document.getElementById('inp-addr').value = best.address;
+      document.getElementById('inp-mode').value = best.mode || 'spp';
+      if (txt) txt.innerHTML =
+        `✅ Found: <strong style="color:#00d4ff">${best.name||best.address}</strong> (${best.address}) ` +
+        `&nbsp;<button onclick="doConnect()" style="padding:3px 12px;background:var(--green);color:#000;` +
+        `border:none;border-radius:6px;font-size:.8rem;font-weight:700;cursor:pointer">⚡ Connect Now</button>`;
+    } else if (d.candidates && d.candidates.length > 0) {
+      const opts = d.candidates.map(c =>
+        `<option value="${c.address}:${c.mode||'spp'}">${c.name||c.address}</option>`).join('');
+      if (txt) txt.innerHTML =
+        `⚠️ Pick device: <select id="gauge-pick" style="margin:0 6px;background:#0d1a2e;color:#e2e8f0;border:1px solid #1e3a5f;border-radius:4px">${opts}</select>` +
+        `<button onclick="gaugePickConnect()" style="padding:3px 10px;background:var(--cyan);color:#000;border:none;border-radius:5px;font-size:.78rem;cursor:pointer">Use</button>`;
+    } else {
+      if (txt) txt.textContent = '❌ No paired BT devices. Enter address manually.';
+    }
+  } catch(e) {
+    if (txt) txt.textContent = `⚠️ Auto-detect failed: ${e.message}`;
+  }
+}
+
+function gaugePickConnect() {
+  const sel = document.getElementById('gauge-pick');
+  if (!sel) return;
+  const parts = sel.value.split(':');
+  document.getElementById('inp-addr').value = parts[0];
+  document.getElementById('inp-mode').value = parts[1] || 'spp';
+  doConnect();
+}
+
+window.addEventListener('DOMContentLoaded', autodetectGauges);
+
+// ── Connect ──────────────────────────────────────────────────────────────────
+async function doConnect() {
+  const addr = document.getElementById('inp-addr').value.trim();
+  const mode = document.getElementById('inp-mode').value;
+  sessionId  = document.getElementById('inp-session').value.trim() || 'default';
+  const err  = document.getElementById('connect-err');
+  err.textContent = '';
+
+  if (!addr) { err.textContent = 'Enter a Bluetooth address.'; return; }
+
+  const btn = document.getElementById('connect-btn');
+  btn.disabled = true; btn.textContent = 'Connecting…';
+  setConnStatus('connecting', 'Connecting…');
+
+  try {
+    const r = await fetch('/api/obd2/session/create', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ address: addr, mode, session_id: sessionId, port: 1 })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Connect failed');
+    onConnected({ protocol: d.protocol, vin: d.vin });
+  } catch(e) {
+    err.textContent = '❌ ' + e.message;
+    btn.disabled = false; btn.textContent = 'Connect';
+    setConnStatus('disconnected', '● Disconnected');
+  }
+}
+
+function onConnected(info) {
+  document.getElementById('connect-overlay').style.display = 'none';
+  setConnStatus('connecting', '⟳ Connecting socket…');
+  document.getElementById('s-session').textContent = sessionId;
+  if (info.vin) document.getElementById('vin-txt').textContent = 'VIN: ' + info.vin;
+  if (info.protocol) {
+    const pb = document.getElementById('protocol-badge');
+    if (pb) { pb.textContent = info.protocol; pb.style.display = 'inline-block'; }
+  }
+  document.getElementById('stream-btn').disabled = false;
+  initSocket(); // stream starts inside socket 'connect' event
+}
+</script>
+<script>
+// ── SocketIO ──────────────────────────────────────────────────────────────────
+function initSocket() {
+  if (socket) { try { socket.disconnect(); } catch(e) {} }
+  socket = io({ reconnection: true, reconnectionDelay: 1000, reconnectionAttempts: 20 });
+
+  socket.on('connect', () => {
+    console.log('[BlueTunth] Socket connected:', socket.id);
+    setConnStatus('connected', '● Connected');
+    // Start stream now that socket is live — safe to call even if already streaming
+    if (!demoMode) startStream();
+  });
+
+  socket.on('disconnect', reason => {
+    console.warn('[BlueTunth] Socket disconnected:', reason);
+    streaming = false;
+    const btn = document.getElementById('stream-btn');
+    if (btn) { btn.textContent = '▶ Start Stream'; btn.classList.remove('stop'); }
+    setConnStatus('connecting', '⟳ Reconnecting…');
+  });
+
+  socket.on('obd2_data', msg => {
+    if (msg.session_id !== sessionId) return;
+    applyData(msg.data);
+  });
+}
+
+// ── Stream controls ──────────────────────────────────────────────────────────
+const ALL_STREAM_PIDS = [
+  '010C','010D','0111','0104','0105','010B',
+  '0142','015C','010F','010E','0106','0107',
+  '0114','0115','012F','0110','015E'
+];
+
+async function startStream() {
+  if (demoMode) return;
+  // If already streaming, stop first then restart cleanly
+  if (streaming) {
+    await stopStream();
+    await new Promise(r => setTimeout(r, 150));
+  }
+  try {
+    const r = await fetch('/api/obd2/stream/start', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ session_id: sessionId, pids: ALL_STREAM_PIDS, interval: 0.8 })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      streaming = true;
+      const btn = document.getElementById('stream-btn');
+      btn.textContent = '⏹ Stop'; btn.classList.add('stop');
+      document.getElementById('s-pids').textContent = ALL_STREAM_PIDS.length;
+      console.log('[BlueTunth] Stream started, PIDs:', ALL_STREAM_PIDS.length);
+    } else {
+      console.error('[BlueTunth] Stream start failed:', d.error);
+    }
+  } catch(e) {
+    console.error('[BlueTunth] Stream error:', e);
+  }
+}
+
+async function stopStream() {
+  await fetch('/api/obd2/stream/stop', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ session_id: sessionId })
+  });
+  streaming = false;
+  const btn = document.getElementById('stream-btn');
+  btn.textContent = '▶ Start Stream'; btn.classList.remove('stop');
+}
+
+function toggleStream() {
+  if (demoMode) { stopDemo(); return; }
+  streaming ? stopStream() : startStream();
+}
+
+// ── Demo mode — simulates a driving session ───────────────────────────────────
+function startDemo() {
+  demoMode = true;
+  document.getElementById('connect-overlay').style.display = 'none';
+  setConnStatus('connected', '● Demo Mode');
+  document.getElementById('s-session').textContent = 'demo';
+  document.getElementById('stream-btn').disabled = false;
+  document.getElementById('stream-btn').textContent = '⏹ Stop Demo';
+  document.getElementById('stream-btn').classList.add('stop');
+  document.getElementById('s-pids').textContent = '15';
+
+  // Simulate engine warm-up then cruising
+  let tick = 0;
+  _demoTimer = setInterval(() => {
+    tick++;
+    const t    = tick * 0.05;
+    const rpm  = 800 + Math.sin(t * 0.7) * 1400 + Math.sin(t * 2.1) * 300;
+    const spd  = Math.max(0, rpm * 0.028 + Math.sin(t * 0.3) * 8);
+    const thro = Math.max(5, (rpm - 700) / 7000 * 100 + Math.sin(t * 3) * 6);
+    const load = thro * 0.88 + Math.random() * 4;
+    const cool = 70 + Math.min(28, tick * 0.04) + Math.sin(t * 0.1) * 2;
+    const bst  = 100 + load * 1.3 + Math.random() * 6;
+    const volts = 13.8 + Math.sin(t * 0.4) * 0.4 + Math.random() * 0.1;
+    const oil  = 80 + Math.min(50, tick * 0.06) + Math.sin(t * 0.12) * 3;
+    const iat  = 28 + Math.sin(t * 0.05) * 6;
+    const tim  = 10 + Math.sin(t * 0.8) * 12;
+    const stft = Math.sin(t * 0.5) * 5 + Math.random() * 2 - 1;
+    const ltft = Math.sin(t * 0.15) * 3 + Math.random() * 1 - 0.5;
+
+    applyData({
+      '010C': { value: rpm },   '010D': { value: spd },
+      '0111': { value: thro },  '0104': { value: load },
+      '0105': { value: cool },  '010B': { value: bst },
+      '0142': { value: volts }, '015C': { value: oil },
+      '010F': { value: iat },   '010E': { value: tim },
+      '0106': { value: stft },  '0107': { value: ltft },
+    });
+  }, 80);
+}
+
+function stopDemo() {
+  demoMode = false;
+  clearInterval(_demoTimer);
+  const btn = document.getElementById('stream-btn');
+  btn.textContent = '▶ Start Stream'; btn.classList.remove('stop');
+  document.getElementById('connect-overlay').style.display = 'flex';
+}
+
+// ── Layout ───────────────────────────────────────────────────────────────────
+function setLayout(key, el) {
+  activeLayout = key;
+  document.querySelectorAll('.layout-opt').forEach(x => x.classList.remove('active'));
+  el.classList.add('active');
+  buildGrid(key);
+  closeLayout();
+}
+function openLayout()  { document.getElementById('layout-modal').classList.add('open'); }
+function closeLayout() { document.getElementById('layout-modal').classList.remove('open'); }
+
+// ── Status helpers ────────────────────────────────────────────────────────────
+function setConnStatus(cls, txt) {
+  const el = document.getElementById('conn-status');
+  el.className = `${cls}`;
+  el.textContent = txt;
+}
+
+function calcHz() {
+  const el = document.getElementById('s-hz');
+  if (_updateCount > 0) {
+    el.textContent = (_updateCount / 2).toFixed(1);
+    _updateCount = 0;
+  }
+}
+
+function updateClock() {
+  document.getElementById('s-time').textContent = new Date().toLocaleTimeString();
+}
+</script>
+</body>
+</html>

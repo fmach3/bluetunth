@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth Puppet Panel</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<style>
+.puppet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom:16px; }
+@media(max-width:900px){ .puppet-grid { grid-template-columns: 1fr; } }
+.result-box { background: #000; color: #00ff88; font-family: monospace; font-size: 12px;
+              border: 1px solid var(--border); border-radius: 6px; padding: 12px;
+              max-height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+                 color: var(--text2); margin-bottom: 10px; }
+.token-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.token-row input { flex: 1; font-family: monospace; }
+</style>
+</head>
+<body>
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer">Logs</a>
+    <a href="/puppet-panel" class="active">🎮 Puppet</a>
+  </div>
+</nav>
+<div class="status-strip">
+  <span id="puppet-auth-badge" class="badge error">🔐 Locked</span>
+</div>
+
+<div class="container">
+  <h1>🎮 Puppet Remote Control</h1>
+
+  <!-- Auth -->
+  <div class="card">
+    <div class="section-title">Authentication</div>
+    <div class="token-row">
+      <input id="puppet-token" type="password" placeholder="PUPPET_TOKEN" value="bluetunth-puppet-dev"/>
+      <button class="btn btn-primary" onclick="authPing()">🔐 Authenticate</button>
+      <span id="auth-status"></span>
+    </div>
+  </div>
+
+  <div class="puppet-grid">
+
+    <!-- Python Eval -->
+    <div class="card">
+      <div class="section-title">Python Eval (live server context)</div>
+      <p style="color:var(--text2);font-size:11px;margin-bottom:8px">
+        Evaluate Python in the running server. Access: app, socketio, bt_connector, obd2_scanner, chat_manager, config
+      </p>
+      <textarea id="eval-expr" rows="4" style="width:100%;font-family:monospace;font-size:12px"
+        placeholder="bt_connector.list_connections()&#10;obd2_scanner.list_sessions()&#10;chat_manager.list_sessions()"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-warning" onclick="runEval()">▶ Eval</button>
+        <button class="btn btn-ghost btn-sm" onclick="setExpr('bt_connector.list_connections()')">BT Conns</button>
+        <button class="btn btn-ghost btn-sm" onclick="setExpr('obd2_scanner.list_sessions()')">OBD2 Sessions</button>
+        <button class="btn btn-ghost btn-sm" onclick="setExpr('[m for m in dir(app) if not m.startswith(\"_\")]')">App attrs</button>
+      </div>
+      <div id="eval-result" class="result-box" style="margin-top:10px">Ready.</div>
+    </div>
+
+    <!-- Shell -->
+    <div class="card">
+      <div class="section-title">Shell Command (PowerShell)</div>
+      <input id="shell-cmd" placeholder="Get-Process python | Select Name,CPU,WorkingSet" style="width:100%;margin-bottom:8px;font-family:monospace"/>
+      <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <button class="btn btn-warning" onclick="runShell()">▶ Run</button>
+        <button class="btn btn-ghost btn-sm" onclick="setShell('Get-Process python | Select Name,CPU')">Python procs</button>
+        <button class="btn btn-ghost btn-sm" onclick="setShell('netstat -an | findstr 5000')">Port 5000</button>
+        <button class="btn btn-ghost btn-sm" onclick="setShell('ollama list')">Ollama models</button>
+        <button class="btn btn-ghost btn-sm" onclick="setShell('ollama ps')">Ollama running</button>
+        <button class="btn btn-ghost btn-sm" onclick="setShell('Get-PnpDevice -Class Bluetooth | Select FriendlyName,Status')">BT devices</button>
+      </div>
+      <div id="shell-result" class="result-box">Ready.</div>
+    </div>
+
+    <!-- State Dump -->
+    <div class="card">
+      <div class="section-title">Full State Dump</div>
+      <button class="btn btn-primary" onclick="stateDump()">📸 Dump State</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('state-result').textContent=''" style="margin-left:8px">Clear</button>
+      <div id="state-result" class="result-box" style="margin-top:10px;max-height:350px">Click to dump.</div>
+    </div>
+
+    <!-- BT Control -->
+    <div class="card">
+      <div class="section-title">Bluetooth Control</div>
+      <input id="puppet-bt-addr" placeholder="BT Address (00:1D:A5:68:98:8B)" style="width:100%;margin-bottom:8px"/>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <select id="puppet-bt-mode"><option value="spp">SPP</option><option value="ble">BLE</option></select>
+        <button class="btn btn-primary" onclick="puppetBTConnect()">Connect</button>
+        <button class="btn btn-danger" onclick="puppetBTDisconnectAll()">Disconnect All</button>
+      </div>
+      <button class="btn btn-secondary" onclick="puppetBTScan()">🔍 BLE Scan (8s)</button>
+      <div id="bt-puppet-result" class="result-box" style="margin-top:10px">Ready.</div>
+    </div>
+
+    <!-- OBD2 Raw -->
+    <div class="card">
+      <div class="section-title">OBD2 Raw Command</div>
+      <input id="puppet-obd2-sess" value="default" placeholder="Session ID" style="width:120px;margin-bottom:8px"/>
+      <input id="puppet-obd2-cmd" placeholder="AT command or PID (e.g. ATRV, 010C)" style="width:100%;margin-bottom:8px;font-family:monospace"/>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button class="btn btn-warning" onclick="puppetOBD2Raw()">▶ Send</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('ATZ')">ATZ</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('ATRV')">Voltage</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('010C')">RPM</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('010D')">Speed</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('03')">DTCs</button>
+        <button class="btn btn-ghost btn-sm" onclick="setOBD2('ATDP')">Protocol</button>
+      </div>
+      <div id="obd2-puppet-result" class="result-box">Ready.</div>
+    </div>
+
+    <!-- Log Inject + AI Reload -->
+    <div class="card">
+      <div class="section-title">Log Injection</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <select id="inject-level"><option>debug</option><option selected>info</option><option>warning</option><option>error</option></select>
+        <input id="inject-msg" placeholder="Test log message..." style="flex:1"/>
+        <button class="btn btn-secondary" onclick="injectLog()">Inject</button>
+      </div>
+      <div class="section-title" style="margin-top:14px">AI System</div>
+      <button class="btn btn-danger" onclick="reloadAI()">🔄 Clear All AI Sessions</button>
+      <div id="misc-result" class="result-box" style="margin-top:10px;max-height:120px">Ready.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+const token = () => document.getElementById('puppet-token').value;
+const headers = () => ({'Content-Type':'application/json', 'Authorization': `Bearer ${token()}`});
+
+async function authPing() {
+  try {
+    const r = await fetch(`${API}/api/puppet/ping`, {headers: headers()});
+    const d = await r.json();
+    const badge = document.getElementById('puppet-auth-badge');
+    const st = document.getElementById('auth-status');
+    if (d.ok) {
+      badge.textContent = '🟢 Authenticated'; badge.className = 'badge success';
+      st.textContent = '✅ Access granted';
+    } else {
+      badge.textContent = '🔴 Auth Failed'; badge.className = 'badge error';
+      st.textContent = '❌ ' + (d.error||'denied');
+    }
+  } catch(e) { document.getElementById('auth-status').textContent = '❌ '+e.message; }
+}
+
+function show(id, data) {
+  document.getElementById(id).textContent =
+    typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+}
+
+async function runEval() {
+  const expr = document.getElementById('eval-expr').value.trim();
+  if (!expr) return;
+  const r = await fetch(`${API}/api/puppet/eval`, {method:'POST', headers:headers(), body:JSON.stringify({expression:expr})});
+  show('eval-result', await r.json());
+}
+function setExpr(e) { document.getElementById('eval-expr').value = e; }
+
+async function runShell() {
+  const cmd = document.getElementById('shell-cmd').value.trim();
+  if (!cmd) return;
+  const r = await fetch(`${API}/api/puppet/shell`, {method:'POST', headers:headers(), body:JSON.stringify({command:cmd})});
+  const d = await r.json();
+  show('shell-result', d.stdout || d.stderr || d.error || JSON.stringify(d));
+}
+function setShell(c) { document.getElementById('shell-cmd').value = c; }
+
+async function stateDump() {
+  const r = await fetch(`${API}/api/puppet/state`, {headers:headers()});
+  show('state-result', await r.json());
+}
+
+async function puppetBTConnect() {
+  const addr = document.getElementById('puppet-bt-addr').value;
+  const mode = document.getElementById('puppet-bt-mode').value;
+  const r = await fetch(`${API}/api/puppet/bt/connect`, {method:'POST', headers:headers(), body:JSON.stringify({address:addr,mode})});
+  show('bt-puppet-result', await r.json());
+}
+async function puppetBTDisconnectAll() {
+  const r = await fetch(`${API}/api/puppet/bt/disconnect_all`, {method:'POST', headers:headers()});
+  show('bt-puppet-result', await r.json());
+}
+async function puppetBTScan() {
+  show('bt-puppet-result', 'Scanning...');
+  const r = await fetch(`${API}/api/puppet/bt/scan`, {method:'POST', headers:headers(), body:JSON.stringify({timeout:8})});
+  show('bt-puppet-result', await r.json());
+}
+
+async function puppetOBD2Raw() {
+  const sid = document.getElementById('puppet-obd2-sess').value;
+  const cmd = document.getElementById('puppet-obd2-cmd').value;
+  const r = await fetch(`${API}/api/puppet/obd2/raw`, {method:'POST', headers:headers(), body:JSON.stringify({session_id:sid, command:cmd})});
+  show('obd2-puppet-result', await r.json());
+}
+function setOBD2(c) { document.getElementById('puppet-obd2-cmd').value = c; }
+
+async function injectLog() {
+  const level = document.getElementById('inject-level').value;
+  const message = document.getElementById('inject-msg').value;
+  const r = await fetch(`${API}/api/puppet/log/inject`, {method:'POST', headers:headers(), body:JSON.stringify({level,message})});
+  show('misc-result', await r.json());
+}
+
+async function reloadAI() {
+  const r = await fetch(`${API}/api/puppet/ai/reload`, {method:'POST', headers:headers(), body:'{}'});
+  show('misc-result', await r.json());
+}
+
+// Auto-ping on load
+authPing();
+</script>
+</body>
+</html>

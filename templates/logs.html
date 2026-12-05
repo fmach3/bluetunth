@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlueTunth Log Viewer</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+.log-grid { font-family: monospace; font-size: 12px; }
+.log-row { display: grid; grid-template-columns: 160px 70px 180px 1fr; gap: 8px;
+           padding: 4px 8px; border-bottom: 1px solid #1a1f27; line-height: 1.4; }
+.log-row:hover { background: #1a2030; }
+.log-row.DEBUG   { border-left: 3px solid #555; }
+.log-row.INFO    { border-left: 3px solid var(--blue); }
+.log-row.WARNING { border-left: 3px solid var(--orange); }
+.log-row.ERROR   { border-left: 3px solid var(--red); }
+.log-row.CRITICAL{ border-left: 3px solid #ff00ff; background: #1a0020; }
+.col-ts   { color: #555; }
+.col-lvl  { font-weight: bold; }
+.col-logger { color: var(--blue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-msg  { color: var(--text); word-break: break-word; }
+.lvl-DEBUG    { color: #555; }
+.lvl-INFO     { color: var(--blue); }
+.lvl-WARNING  { color: var(--orange); }
+.lvl-ERROR    { color: var(--red); }
+.lvl-CRITICAL { color: #ff00ff; }
+.filter-bar   { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.stat-box { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.stat-item { background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+             padding: 8px 14px; text-align: center; }
+.stat-item .n { font-size: 1.4rem; font-weight: 700; font-family: monospace; }
+.log-header { display: grid; grid-template-columns: 160px 70px 180px 1fr; gap: 8px;
+              padding: 6px 8px; background: var(--bg3); font-weight: 600;
+              font-size: 11px; letter-spacing: 0.5px; color: var(--text2); border-radius: 6px 6px 0 0; }
+</style>
+</head>
+<body>
+<nav class="navbar">
+  <a href="/" class="logo-link">
+    <img src="/static/logo.png" class="nav-logo" alt="BlueTunth" onerror="this.style.display='none'">
+    <span class="logo">Blue<span>Tunth</span></span>
+  </a>
+  <div class="nav-links">
+    <a href="/">Bluetooth</a>
+    <a href="/obd2">OBD2</a>
+    <a href="/gauges">Gauges</a>
+    <a href="/diagnostics" class="nav-diag">🔬 Diagnostics</a>
+    <a href="/sweep">🔁 Sweep</a>
+    <a href="/graph">📈 Graph</a>
+    <a href="/vehicles">🚗 Vehicles</a>
+    <a href="/chat">AI Chat</a>
+    <a href="/logs-viewer" class="active">Logs</a>
+    <a href="/puppet-panel">🎮 Puppet</a>
+  </div>
+  <div class="nav-status" style="display:none">
+    <span id="live-badge" class="badge">⚫ Offline</span>
+    <span id="log-count" class="vin-label">0 entries</span>
+  </div>
+</nav>
+<div class="status-strip">
+  <span id="live-badge-strip" class="badge">⚫ Offline</span>
+  <span id="log-count-strip" class="vin-label">0 entries</span>
+</div>
+
+<div class="container">
+  <!-- Stats -->
+  <div id="stats-row" class="stat-box"></div>
+
+  <!-- Filters -->
+  <div class="card">
+    <div class="filter-bar">
+      <select id="filter-level"><option value="">All Levels</option>
+        <option>DEBUG</option><option>INFO</option>
+        <option>WARNING</option><option>ERROR</option><option>CRITICAL</option>
+      </select>
+      <input id="filter-logger" placeholder="Logger filter..." style="width:180px"/>
+      <input id="filter-since" placeholder="Since (ISO date/time)" style="width:200px"/>
+      <input id="filter-limit" type="number" value="200" style="width:70px"/>
+      <button class="btn btn-primary" onclick="queryLogs()">🔍 Query</button>
+      <button class="btn btn-secondary" onclick="loadRecent()">⚡ Recent (live)</button>
+      <button class="btn btn-ghost" onclick="clearDisplay()">✕ Clear</button>
+      <label style="margin-left:10px">
+        <input type="checkbox" id="auto-scroll" checked> Auto-scroll
+      </label>
+      <label>
+        <input type="checkbox" id="live-tail" onchange="toggleLiveTail()"> Live tail
+      </label>
+    </div>
+  </div>
+
+  <!-- Log Table -->
+  <div class="card" style="padding:0">
+    <div class="log-header">
+      <span>Timestamp</span><span>Level</span><span>Logger</span><span>Message</span>
+    </div>
+    <div id="log-display" class="log-grid"></div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let socket = null;
+
+function renderLog(entry) {
+  const lvl = entry.level || 'DEBUG';
+  const ts = (entry.ts || '').replace('T',' ').replace('Z','');
+  const msg = (entry.msg || '').replace(/</g,'&lt;');
+  const logger = (entry.logger || '').replace('bluetunth.','');
+  return `<div class="log-row ${lvl}">
+    <span class="col-ts">${ts}</span>
+    <span class="col-lvl lvl-${lvl}">${lvl}</span>
+    <span class="col-logger" title="${entry.logger||''}">${logger}</span>
+    <span class="col-msg">${msg}</span>
+  </div>`;
+}
+
+function appendLogs(logs) {
+  const el = document.getElementById('log-display');
+  el.innerHTML += logs.map(renderLog).join('');
+  document.getElementById('log-count-strip').textContent = el.children.length + ' entries';
+  if (document.getElementById('auto-scroll').checked) {
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
+function clearDisplay() {
+  document.getElementById('log-display').innerHTML = '';
+  document.getElementById('log-count-strip').textContent = '0 entries';
+}
+
+async function loadRecent() {
+  const n = parseInt(document.getElementById('filter-limit').value) || 100;
+  const r = await fetch(`${API}/api/logs/recent?n=${n}`);
+  const d = await r.json();
+  clearDisplay();
+  appendLogs(d.logs.reverse());
+  loadStats();
+}
+
+async function queryLogs() {
+  const level = document.getElementById('filter-level').value;
+  const logger = document.getElementById('filter-logger').value;
+  const since = document.getElementById('filter-since').value;
+  const limit = document.getElementById('filter-limit').value || 200;
+  let url = `${API}/api/logs/query?limit=${limit}`;
+  if (level) url += `&level=${level}`;
+  if (logger) url += `&logger=${encodeURIComponent(logger)}`;
+  if (since) url += `&since=${encodeURIComponent(since)}`;
+  const r = await fetch(url);
+  const d = await r.json();
+  clearDisplay();
+  appendLogs([...d.logs].reverse());
+  loadStats();
+}
+
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/api/logs/stats`);
+    const d = await r.json();
+    if (!d.stats) return;
+    const s = d.stats;
+    const lvlColors = {DEBUG:'#555',INFO:'var(--blue)',WARNING:'var(--orange)',ERROR:'var(--red)',CRITICAL:'#ff00ff'};
+    const items = [
+      `<div class="stat-item"><div class="n">${s.total||0}</div><div>Total Logs</div></div>`
+    ];
+    for (const [lvl, cnt] of Object.entries(s.by_level||{})) {
+      items.push(`<div class="stat-item"><div class="n" style="color:${lvlColors[lvl]||'#fff'}">${cnt}</div><div>${lvl}</div></div>`);
+    }
+    document.getElementById('stats-row').innerHTML = items.join('');
+  } catch {}
+}
+
+function toggleLiveTail() {
+  if (document.getElementById('live-tail').checked) {
+    connectLiveTail();
+  } else {
+    if (socket) { socket.disconnect(); socket = null; }
+    document.getElementById('live-badge-strip').textContent = '⚫ Offline';
+    document.getElementById('live-badge-strip').className = 'badge error';
+  }
+}
+
+function connectLiveTail() {
+  socket = io('/logs');
+  socket.on('connect', () => {
+    document.getElementById('live-badge-strip').textContent = '🟢 Live';
+    document.getElementById('live-badge-strip').className = 'badge success';
+    socket.emit('subscribe', {});
+  });
+  socket.on('log_history', (d) => {
+    if (d.logs?.length) appendLogs(d.logs);
+  });
+  socket.on('log_entry', (entry) => {
+    appendLogs([entry]);
+  });
+  socket.on('disconnect', () => {
+    document.getElementById('live-badge-strip').textContent = '🔴 Disconnected';
+    document.getElementById('live-badge-strip').className = 'badge error';
+  });
+}
+
+// Boot
+loadRecent();
+</script>
+</body>
+</html>
